@@ -1056,17 +1056,21 @@ def _title_needs_suggestion(title, keywords=None):
 
 
 def _desc_needs_suggestion(desc, keywords=None):
-    """Missing, too short to say anything useful, too long (gets truncated in the
-    SERP snippet past ~160 characters - unlike titles, length alone DOES matter
-    here since Google visibly cuts the description off), or missing its target
-    keyword entirely (not optimized) - checked by word coverage, not an exact
-    phrase match."""
+    """Missing, too short to say anything useful, or too long (gets truncated in
+    the SERP snippet past ~160 characters - unlike titles, length alone DOES
+    matter here since Google visibly cuts the description off).
+
+    Keyword coverage is intentionally NOT checked here: a description that is the
+    right length is considered acceptable and "No Change Required" is written in
+    the sheet. Flagging keyword gaps in an otherwise fine description generates
+    suggestions the client did not ask for and finds confusing - keyword coverage
+    is already surfaced in the content-match column and the Content Suggestion
+    document, which is the appropriate place for it."""
     if not desc or desc == MISSING:
         return True
-    d = desc.strip().lower()
     if len(desc.strip()) < 50 or len(desc.strip()) > 160:
         return True
-    if keywords and not _keyword_covered(d, keywords[0].strip()):
+    if False and keywords and not _keyword_covered(desc.strip().lower(), keywords[0].strip()):
         return True
     return False
 
@@ -3761,9 +3765,14 @@ def _sec_robots(h, findings, captured):
     else:
         h["result"]("Result: An optimized robots.txt file was created; please find it attached and upload it "
                     "to the root folder of the website.")
-    if not findings.get("robots_has_sitemap"):
-        h["result"]("Note: Wrong sitemap URL found in the robots.txt. So, we have added a working sitemap URL "
-                    "in the robots.txt file.")
+    if findings.get("robots_found") and not findings.get("robots_has_sitemap"):
+        h["result"]("Note: No Sitemap URL was found in the robots.txt file. We recommend adding a "
+                    "Sitemap: directive pointing to your XML sitemap, e.g. "
+                    "\"Sitemap: https://www.yourdomain.com/sitemap.xml\".")
+    elif not findings.get("robots_found") and not findings.get("robots_has_sitemap"):
+        h["result"]("Note: No Sitemap URL was found in the robots.txt file. The created robots.txt above "
+                    "includes a working Sitemap: directive - please update it with your actual sitemap URL "
+                    "before uploading.")
     h["shot"]("robots", captured)
 
 def _sec_indexing(h, findings, captured):
@@ -10420,9 +10429,11 @@ def main():
         write_indexing_status_xlsx(pages_data, findings["gsc_indexing"], tgt_x,
                                     labels=["Target Pages", "Crawling Status"], color="215967")
 
-    # robots.txt: attach the existing one
+    # robots.txt: attach the existing one (named to match the sitemap convention so
+    # the client can see at a glance it is the site's OWN file, not a generated one)
     if findings.get("robots_body"):
-        (work / "Robots.txt").write_text(findings["robots_body"], encoding="utf-8")
+        fname = "Robots.txt (existing - review)" if findings.get("robots_found") else "Robots.txt"
+        (work / fname).write_text(findings["robots_body"], encoding="utf-8")
 
     # sitemap: attach the existing one for review only - never generate from target pages
     if sitemap_body:
