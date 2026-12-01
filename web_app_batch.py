@@ -65,7 +65,7 @@ import generate_reddit_faq_report as reddit_faq
 logging.getLogger("werkzeug").setLevel(logging.ERROR)
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 
-APP_VERSION = "4.22.5"
+APP_VERSION = "4.22.6"
 # auth.py has its own APP_VERSION constant (used for the version it reports to the
 # central login sheet's App_Version column) - keep it in sync with the real running
 # version here instead of maintaining two separately-bumped copies, which is exactly
@@ -302,7 +302,9 @@ def _ai_key_env():
                               ("groq_api_key", "GROQ_API_KEY"),
                               ("openrouter_api_key", "OPENROUTER_API_KEY"),
                               ("openai_api_key", "OPENAI_API_KEY"),
-                              ("firecrawl_api_key", "FIRECRAWL_API_KEY")):
+                              ("firecrawl_api_key", "FIRECRAWL_API_KEY"),
+                              ("firecrawl_api_key1", "FIRECRAWL_API_KEY_1"),
+                              ("firecrawl_api_key2", "FIRECRAWL_API_KEY_2")):
         val = CONFIG.get(cfg_key, "").strip()
         if val:
             env[env_key] = val
@@ -7107,7 +7109,7 @@ def api_auth_is_admin():
 # --------------------------------------------------------------------------- #
 SENSITIVE_KEYS = {"psi_api_key", "anthropic_api_key", "gemini_api_key", "groq_api_key", "openrouter_api_key",
                   "openai_api_key", "imgbb_api_key", "archive_org_access_key",
-                  "archive_org_secret_key", "firecrawl_api_key", "gsc_client_id",
+                  "archive_org_secret_key", "firecrawl_api_key", "firecrawl_api_key1", "firecrawl_api_key2", "gsc_client_id",
                   "gsc_client_secret", "auth_api_url", "user_auth_url", "gsc_projects",
                   "indexing_api_url", "indexing_api_key"}
 
@@ -7160,7 +7162,8 @@ def api_admin_keys_status():
                 "imgbb_api_key": "ImgBB API Key (ranking screenshot URLs)",
                 "archive_org_access_key": "Archive.org S3 Access Key (Wayback fresh captures)",
                 "archive_org_secret_key": "Archive.org S3 Secret Key (Wayback fresh captures)",
-                "firecrawl_api_key": "Firecrawl API Key (whole-site llms.txt for GEO)",
+                "firecrawl_api_key1": "Firecrawl API Key 1 (primary, whole-site llms.txt for GEO)",
+                "firecrawl_api_key2": "Firecrawl API Key 2 (fallback if Key 1 runs out of credits)",
                 "indexing_api_url": "Submit for Indexing - VPS Service URL",
                 "indexing_api_key": "Submit for Indexing - Shared API Key"}
     status = {}

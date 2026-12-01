@@ -482,13 +482,18 @@ def generate_llms_txt_via_firecrawl(domain, out_dir, timeout_s=240):
     import time as _time
     import urllib.request
     import urllib.error
-    api_key = os.environ.get("FIRECRAWL_API_KEY", "").strip()
-    if not api_key:
+    # Build key list: key1 (or legacy single key) then key2
+    key1 = os.environ.get("FIRECRAWL_API_KEY_1", "").strip() or os.environ.get("FIRECRAWL_API_KEY", "").strip()
+    key2 = os.environ.get("FIRECRAWL_API_KEY_2", "").strip()
+    api_keys = [k for k in [key1, key2] if k]
+    if not api_keys:
         return False
-    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
     base = "https://api.firecrawl.dev/v2"
     site_url = f"https://{domain}"
-    try:
+    # Try each key; switch to next on 402 (credits exhausted)
+    for key_index, api_key in enumerate(api_keys):
+      headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+      try:
         # ---- Step 1: map the site to get its URL list ----
         body = _json.dumps({"url": site_url, "limit": 100}).encode()
         req = urllib.request.Request(f"{base}/map", data=body, headers=headers, method="POST")
@@ -576,17 +581,24 @@ def generate_llms_txt_via_firecrawl(domain, out_dir, timeout_s=240):
         log(f"   -> llms.txt + llms-full.txt written via Firecrawl v2 ({len(pages)} page(s))")
         return True
 
-    except urllib.error.HTTPError as e:
+      except urllib.error.HTTPError as e:
         body_text = ""
         try:
             body_text = e.read().decode("utf-8", "ignore")[:300]
         except Exception:
             pass
-        log(f"   [warn] Firecrawl v2 HTTP {e.code}: {body_text}")
+        if e.code == 402:
+            if key_index + 1 < len(api_keys):
+                log(f"   [warn] Firecrawl key {key_index + 1} out of credits (402) - trying key {key_index + 2}...")
+                continue
+            log("   [warn] Firecrawl: all API keys out of credits - falling back")
+        else:
+            log(f"   [warn] Firecrawl v2 HTTP {e.code}: {body_text}")
         return False
-    except Exception as e:
+      except Exception as e:
         log(f"   [warn] Firecrawl v2 llmstxt failed: {type(e).__name__}: {e}")
         return False
+    return False
 
 
 def build_llms_full_txt(domain, pages_data, faqs_by_page, out_path):
