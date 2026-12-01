@@ -1,5 +1,5 @@
 {
-  "version": "4.22.4",
+  "version": "4.22.5",
   "files": [
     {
       "path": "da_checker.py",
@@ -43,7 +43,7 @@
     },
     {
       "path": "web_app_batch.py",
-      "hash": "0d2d47e12476f72ee5601789b78045faf238443bf45f27ecc736f909847833bc",
+      "hash": "5dc28cd14434e1af357d4b61989007a3b7e200409ab04730ddda71ef35a1e04f",
       "url": "https://raw.githubusercontent.com/apex-on-pageautomationtools/seo-toolkit-updates/main/web_app_batch.py"
     },
     {
@@ -213,7 +213,7 @@
     },
     {
       "path": "scripts/generate_geo_report.py",
-      "hash": "863f718391145ab3cefedb0467900cd34856e55d7380bcba235aeab148991d62",
+      "hash": "f12c2cbfac44f6e3708e50a8d2fbce75431aa79c8eb6d627d71eb717210265cc",
       "url": "https://raw.githubusercontent.com/apex-on-pageautomationtools/seo-toolkit-updates/main/scripts/generate_geo_report.py"
     },
     {

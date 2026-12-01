@@ -466,14 +466,18 @@ def _html_to_markdown(html, base_url):
     return "\n\n".join(out)
 
 
-def generate_llms_txt_via_firecrawl(domain, out_dir, timeout_s=180):
-    """Real whole-site llms.txt/llms-full.txt via Firecrawl's own API - the same
-    service llmstxt.firecrawl.dev uses, which is what the team's manual process
-    already relies on. Crawls the ENTIRE site (not just this run's target
-    pages), so this is a materially different, more complete result than
-    build_llms_full_txt()'s target-pages-only fallback below. Requires
-    FIRECRAWL_API_KEY (Admin -> API Keys) - returns False (caller falls back)
-    if no key is configured or the call fails; never raises."""
+def generate_llms_txt_via_firecrawl(domain, out_dir, timeout_s=240):
+    """Real whole-site llms.txt/llms-full.txt via Firecrawl's v2 API.
+
+    Firecrawl retired /v1/llmstxt on 2026-12-10. The v2 replacement is a
+    two-step flow: POST /v2/map to discover the site's URLs (synchronous),
+    then POST /v2/batch/scrape to fetch each page's content (async job).
+
+    Crawls the ENTIRE site (not just this run's target pages), so this is a
+    materially different, more complete result than build_llms_full_txt()'s
+    target-pages-only fallback below. Requires FIRECRAWL_API_KEY (Admin ->
+    API Keys) - returns False (caller falls back) if no key is configured or
+    the call fails; never raises."""
     import json as _json
     import time as _time
     import urllib.request
@@ -482,46 +486,106 @@ def generate_llms_txt_via_firecrawl(domain, out_dir, timeout_s=180):
     if not api_key:
         return False
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    base = "https://api.firecrawl.dev/v2"
+    site_url = f"https://{domain}"
     try:
-        body = _json.dumps({"url": f"https://{domain}", "maxUrls": 100, "showFullText": True}).encode()
-        req = urllib.request.Request("https://api.firecrawl.dev/v1/llmstxt", data=body,
-                                     headers=headers, method="POST")
+        # ---- Step 1: map the site to get its URL list ----
+        body = _json.dumps({"url": site_url, "limit": 100}).encode()
+        req = urllib.request.Request(f"{base}/map", data=body, headers=headers, method="POST")
         with urllib.request.urlopen(req, timeout=30) as r:
-            job = _json.loads(r.read().decode())
-        job_id = job.get("id")
+            map_resp = _json.loads(r.read().decode())
+        # v2 map returns objects {url, title, description} not plain strings
+        raw_links = map_resp.get("links") or []
+        urls = []
+        link_meta = {}  # url -> {title, description}
+        for item in raw_links:
+            if isinstance(item, dict):
+                u = item.get("url", "")
+                if u:
+                    urls.append(u)
+                    link_meta[u] = {"title": item.get("title", ""), "description": item.get("description", "")}
+            elif isinstance(item, str) and item:
+                urls.append(item)
+        if not urls:
+            log("   [warn] Firecrawl v2 map returned no URLs - falling back")
+            return False
+        log(f"   Firecrawl v2 map: {len(urls)} URL(s) found, now batch-scraping...")
+
+        # ---- Step 2: batch scrape to get page content ----
+        body = _json.dumps({
+            "urls": urls[:100],
+            "formats": ["markdown"],
+            "onlyMainContent": True,
+        }).encode()
+        req = urllib.request.Request(f"{base}/batch/scrape", data=body, headers=headers, method="POST")
+        with urllib.request.urlopen(req, timeout=30) as r:
+            batch_resp = _json.loads(r.read().decode())
+        job_id = batch_resp.get("id")
         if not job_id:
-            log(f"   [warn] Firecrawl llmstxt: no job id in response: {job}")
+            log(f"   [warn] Firecrawl batch/scrape: no job id in response: {batch_resp}")
             return False
 
+        # ---- Step 3: poll until the batch job completes ----
         deadline = _time.time() + timeout_s
+        pages = []
         while _time.time() < deadline:
-            _time.sleep(5)
-            req = urllib.request.Request(f"https://api.firecrawl.dev/v1/llmstxt/{job_id}", headers=headers)
+            _time.sleep(6)
+            req = urllib.request.Request(f"{base}/batch/scrape/{job_id}", headers=headers)
             with urllib.request.urlopen(req, timeout=30) as r:
                 status = _json.loads(r.read().decode())
             state = status.get("status")
             if state == "completed":
-                data = status.get("data", {})
-                full_txt = data.get("llmsfulltxt") or data.get("llmstxt") or ""
-                if not full_txt:
-                    log("   [warn] Firecrawl llmstxt completed but returned no text")
-                    return False
-                (out_dir / "llms-full.txt").write_text(full_txt, encoding="utf-8")
-                short_txt = data.get("llmstxt") or ""
-                if short_txt:
-                    (out_dir / "llms.txt").write_text(short_txt, encoding="utf-8")
-                log(f"   -> llms-full.txt written via Firecrawl (whole-site crawl)")
-                return True
+                pages = status.get("data") or []
+                break
             if state == "failed":
-                log(f"   [warn] Firecrawl llmstxt job failed: {status.get('error', 'unknown error')}")
+                log(f"   [warn] Firecrawl batch/scrape job failed: {status.get('error', 'unknown')}")
                 return False
-        log("   [warn] Firecrawl llmstxt job timed out - falling back to target-pages-only build")
-        return False
+        else:
+            log("   [warn] Firecrawl batch/scrape timed out - falling back to target-pages-only build")
+            return False
+
+        if not pages:
+            log("   [warn] Firecrawl batch/scrape completed but returned no pages")
+            return False
+
+        # ---- Step 4: assemble llms.txt and llms-full.txt ----
+        # llms.txt: concise index - title + URL + one-line description
+        lines_short = [f"# {domain}\n"]
+        lines_full = [f"# {domain}\n"]
+        for page in pages:
+            if not isinstance(page, dict):
+                continue
+            url = page.get("url", "")
+            md = (page.get("markdown") or "").strip()
+            meta = page.get("metadata") or {}
+            title = meta.get("title") or link_meta.get(url, {}).get("title") or url
+            desc = meta.get("description") or link_meta.get(url, {}).get("description") or ""
+            # strip the brand suffix from title for a cleaner label
+            title_clean = re.split(r"\s*[|\-–—]\s*", title)[0].strip() or title
+            lines_short.append(f"- [{title_clean}]({url})" + (f": {desc}" if desc else ""))
+            lines_full.append(f"\n---\n\n## [{title_clean}]({url})\n")
+            if desc:
+                lines_full.append(f"> {desc}\n")
+            if md:
+                lines_full.append(f"\n{md}\n")
+
+        short_txt = "\n".join(lines_short)
+        full_txt = "\n".join(lines_full)
+        (out_dir / "llms.txt").write_text(short_txt, encoding="utf-8")
+        (out_dir / "llms-full.txt").write_text(full_txt, encoding="utf-8")
+        log(f"   -> llms.txt + llms-full.txt written via Firecrawl v2 ({len(pages)} page(s))")
+        return True
+
     except urllib.error.HTTPError as e:
-        log(f"   [warn] Firecrawl llmstxt HTTP {e.code}: {e.read().decode('utf-8', 'ignore')[:200]}")
+        body_text = ""
+        try:
+            body_text = e.read().decode("utf-8", "ignore")[:300]
+        except Exception:
+            pass
+        log(f"   [warn] Firecrawl v2 HTTP {e.code}: {body_text}")
         return False
     except Exception as e:
-        log(f"   [warn] Firecrawl llmstxt failed: {type(e).__name__}: {e}")
+        log(f"   [warn] Firecrawl v2 llmstxt failed: {type(e).__name__}: {e}")
         return False
 
 
