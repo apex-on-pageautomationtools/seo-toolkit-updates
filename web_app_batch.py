@@ -65,7 +65,7 @@ import generate_reddit_faq_report as reddit_faq
 logging.getLogger("werkzeug").setLevel(logging.ERROR)
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 
-APP_VERSION = "4.22.6"
+APP_VERSION = "4.22.7"
 # auth.py has its own APP_VERSION constant (used for the version it reports to the
 # central login sheet's App_Version column) - keep it in sync with the real running
 # version here instead of maintaining two separately-bumped copies, which is exactly
@@ -302,12 +302,16 @@ def _ai_key_env():
                               ("groq_api_key", "GROQ_API_KEY"),
                               ("openrouter_api_key", "OPENROUTER_API_KEY"),
                               ("openai_api_key", "OPENAI_API_KEY"),
-                              ("firecrawl_api_key", "FIRECRAWL_API_KEY"),
-                              ("firecrawl_api_key1", "FIRECRAWL_API_KEY_1"),
-                              ("firecrawl_api_key2", "FIRECRAWL_API_KEY_2")):
+                              ("firecrawl_api_key", "FIRECRAWL_API_KEY")):
         val = CONFIG.get(cfg_key, "").strip()
         if val:
             env[env_key] = val
+    # Firecrawl numbered keys: firecrawl_api_key1, key2, key3, ... (any count)
+    for _n in range(1, 100):
+        _val = CONFIG.get(f"firecrawl_api_key{_n}", "").strip()
+        if not _val:
+            break
+        env[f"FIRECRAWL_API_KEY_{_n}"] = _val
     return env
 
 
@@ -7109,9 +7113,12 @@ def api_auth_is_admin():
 # --------------------------------------------------------------------------- #
 SENSITIVE_KEYS = {"psi_api_key", "anthropic_api_key", "gemini_api_key", "groq_api_key", "openrouter_api_key",
                   "openai_api_key", "imgbb_api_key", "archive_org_access_key",
-                  "archive_org_secret_key", "firecrawl_api_key", "firecrawl_api_key1", "firecrawl_api_key2", "gsc_client_id",
+                  "archive_org_secret_key", "firecrawl_api_key",
+                  "gsc_client_id",
                   "gsc_client_secret", "auth_api_url", "user_auth_url", "gsc_projects",
                   "indexing_api_url", "indexing_api_key"}
+# Any firecrawl_api_key<n> is also sensitive (supports unlimited numbered keys)
+SENSITIVE_KEYS |= {f"firecrawl_api_key{n}" for n in range(1, 100)}
 
 @app.route("/api/admin/save_config", methods=["POST"])
 def api_admin_save_config():
@@ -7163,7 +7170,8 @@ def api_admin_keys_status():
                 "archive_org_access_key": "Archive.org S3 Access Key (Wayback fresh captures)",
                 "archive_org_secret_key": "Archive.org S3 Secret Key (Wayback fresh captures)",
                 "firecrawl_api_key1": "Firecrawl API Key 1 (primary, whole-site llms.txt for GEO)",
-                "firecrawl_api_key2": "Firecrawl API Key 2 (fallback if Key 1 runs out of credits)",
+                **{f"firecrawl_api_key{n}": f"Firecrawl API Key {n} (fallback if Key {n-1} runs out of credits)"
+                   for n in range(2, 100) if f"firecrawl_api_key{n}" in CONFIG},
                 "indexing_api_url": "Submit for Indexing - VPS Service URL",
                 "indexing_api_key": "Submit for Indexing - Shared API Key"}
     status = {}

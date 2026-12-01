@@ -482,10 +482,17 @@ def generate_llms_txt_via_firecrawl(domain, out_dir, timeout_s=240):
     import time as _time
     import urllib.request
     import urllib.error
-    # Build key list: key1 (or legacy single key) then key2
+    # Build key list dynamically: key1 (or legacy single key), then key2, key3, ...
+    # Stops at the first missing number so gaps don't cause issues.
     key1 = os.environ.get("FIRECRAWL_API_KEY_1", "").strip() or os.environ.get("FIRECRAWL_API_KEY", "").strip()
-    key2 = os.environ.get("FIRECRAWL_API_KEY_2", "").strip()
-    api_keys = [k for k in [key1, key2] if k]
+    api_keys = [key1] if key1 else []
+    i = 2
+    while True:
+        k = os.environ.get(f"FIRECRAWL_API_KEY_{i}", "").strip()
+        if not k:
+            break
+        api_keys.append(k)
+        i += 1
     if not api_keys:
         return False
     base = "https://api.firecrawl.dev/v2"
