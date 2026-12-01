@@ -1,5 +1,5 @@
 {
-  "version": "4.22.3",
+  "version": "4.22.4",
   "files": [
     {
       "path": "da_checker.py",
@@ -43,7 +43,7 @@
     },
     {
       "path": "web_app_batch.py",
-      "hash": "b634fb30e3b0eca943fea6ca5a9ea7f364dc0d5c6cee3b3b7ec274c3b1f4f1f2",
+      "hash": "0d2d47e12476f72ee5601789b78045faf238443bf45f27ecc736f909847833bc",
       "url": "https://raw.githubusercontent.com/apex-on-pageautomationtools/seo-toolkit-updates/main/web_app_batch.py"
     },
     {

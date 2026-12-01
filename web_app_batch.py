@@ -65,7 +65,7 @@ import generate_reddit_faq_report as reddit_faq
 logging.getLogger("werkzeug").setLevel(logging.ERROR)
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 
-APP_VERSION = "4.22.3"
+APP_VERSION = "4.22.4"
 # auth.py has its own APP_VERSION constant (used for the version it reports to the
 # central login sheet's App_Version column) - keep it in sync with the real running
 # version here instead of maintaining two separately-bumped copies, which is exactly
@@ -3963,7 +3963,7 @@ def api_admin_upload_cities():
 def api_admin_sample_cities_csv():
     """Return a sample CSV file for bulk city upload."""
     sample = (
-        "City,Country,Latitude,Longitude,Canonical\r\n"
+        "﻿City,Country,Latitude,Longitude,Canonical\r\n"
         "Perth,AU,-31.9505,115.8605,\"Perth,Western Australia,Australia\"\r\n"
         "Sydney,AU,-33.8688,151.2093,\"Sydney,New South Wales,Australia\"\r\n"
         "Melbourne,AU,-37.8136,144.9631,\"Melbourne,Victoria,Australia\"\r\n"
