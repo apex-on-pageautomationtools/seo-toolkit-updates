@@ -7954,7 +7954,9 @@ https://example.com/page-2" oninput="ltUpdateUrlCount()"></textarea>
         const rows = [['Keyword', 'Location', 'Avg Monthly Searches', 'Competition', 'Competition Index', 'Low CPC', 'High CPC']];
         kvLastResults.forEach(r => rows.push([r.keyword, r.location || '', r.avg_monthly_searches, r.competition, r.competition_index != null ? r.competition_index : '', r.low_cpc != null ? r.low_cpc : '', r.high_cpc != null ? r.high_cpc : '']));
         const csv = rows.map(row => row.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\n');
-        const blob = new Blob([csv], { type: 'text/csv' });
+        // ﻿ BOM causes Excel to open the file as UTF-8 instead of ANSI,
+        // which is required for non-Latin keywords (Hebrew, Arabic, etc.) to display correctly.
+        const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url; a.download = 'keyword-search-volume.csv';
