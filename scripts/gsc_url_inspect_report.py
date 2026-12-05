@@ -92,9 +92,9 @@ def _expand_page_indexing(driver) -> bool:
         return False
 
 
-def _extract_inspect_data(driver) -> dict:
+def _extract_inspect_data(driver, url: str = "") -> dict:
     """Extract key fields from the loaded URL inspection page."""
-    result = {}
+    result = {"url": url}
     try:
         body = driver.find_element("tag name", "body").text
         lower = body.lower()
@@ -126,7 +126,11 @@ def _extract_inspect_data(driver) -> dict:
         # Canonical
         m = re.search(r"(?:google-selected canonical)[^\n]*\n([^\n]+)", body, re.IGNORECASE)
         if m:
-            result["canonical"] = m.group(1).strip()
+            canonical_val = m.group(1).strip()
+            # "Inspected URL" means Google chose the inspected URL itself as canonical
+            if canonical_val.lower() == "inspected url":
+                canonical_val = result.get("url", canonical_val)
+            result["canonical"] = canonical_val
         elif re.search(r"(?:user-declared canonical)[^\n]*\n([^\n]+)", body, re.IGNORECASE):
             m2 = re.search(r"(?:user-declared canonical)[^\n]*\n([^\n]+)", body, re.IGNORECASE)
             result["canonical"] = m2.group(1).strip() + " (user-declared)"
@@ -327,7 +331,7 @@ def run_gsc_url_inspect(session_id: str, property_url: str, email: str,
                 time.sleep(1)
 
                 # Extract data after expanding (Last Crawl is inside the expanded section)
-                data = _extract_inspect_data(driver)
+                data = _extract_inspect_data(driver, url)
                 entry.update(data)
 
                 # Grow window tall so all content renders before measuring
