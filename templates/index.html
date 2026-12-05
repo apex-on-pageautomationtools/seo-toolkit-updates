@@ -8490,7 +8490,7 @@ https://example.com/page-2" oninput="ltUpdateUrlCount()"></textarea>
         $('gscInspectStatus').textContent = 'Detecting account...';
         $('gscInspectResults').style.display = 'none';
         $('gscInspectLog').style.display = 'block';
-        $('gscInspectLog').textContent = '';
+        $('gscInspectLog').textContent = 'Starting browser...';
         $('gscInspectTbody').innerHTML = '';
         try {
           const r = await fetch('/api/gsc/url-inspect/start', {
@@ -8532,6 +8532,13 @@ https://example.com/page-2" oninput="ltUpdateUrlCount()"></textarea>
                 <td style="padding:5px 8px;border-bottom:1px solid var(--border)">${esc(r.last_crawl || '')}</td>
               </tr>`;
             }).join('');
+          }
+          if (d.error && !d.status) {
+            clearInterval(_gscInspectTimer); _gscInspectTimer = null;
+            _gscInspectSetRunning(false);
+            $('gscInspectStatus').textContent = 'Error';
+            toast('Inspect error: ' + d.error, 'warn');
+            return;
           }
           if (d.status === 'done' || d.status === 'error') {
             clearInterval(_gscInspectTimer);
