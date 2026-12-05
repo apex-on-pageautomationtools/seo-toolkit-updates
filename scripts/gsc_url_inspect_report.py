@@ -229,7 +229,24 @@ def run_gsc_url_inspect(session_id: str, property_url: str, email: str,
         log_fn("GSC login OK — starting URL inspection...")
 
         base_inspect_url = gsc_audit.build_gsc_url("inspect", property_url)
+        log_fn(f"  Inspect URL: {base_inspect_url}")
         from selenium.webdriver.common.keys import Keys
+
+        # Pre-check: load inspect page once and confirm search box is reachable
+        driver.get(base_inspect_url)
+        log_fn("  Waiting for GSC inspect search box...")
+        _pre_box = None
+        for _ in range(20):
+            _pre_box = _find_inspect_searchbox(driver)
+            if _pre_box:
+                break
+            time.sleep(1)
+        if not _pre_box:
+            log_fn(f"  [error] GSC inspect search box not found. Current URL: {driver.current_url}")
+            for url in urls:
+                results.append({"url": url, "status": None, "screenshot_path": None,
+                                "error": "Could not find GSC inspect search box — check that the GSC session is logged in and the property URL is correct"})
+            return {"results": results, "zip_path": None, "docx_path": None}
 
         for i, url in enumerate(urls):
             log_fn(f"  Inspecting URL {i+1}/{len(urls)}: {url[:80]}...")
@@ -237,13 +254,13 @@ def run_gsc_url_inspect(session_id: str, property_url: str, email: str,
             try:
                 driver.get(base_inspect_url)
                 box = None
-                for _ in range(10):
+                for _ in range(15):
                     box = _find_inspect_searchbox(driver)
                     if box:
                         break
                     time.sleep(1)
                 if not box:
-                    entry["error"] = "Could not find GSC search box - session may need re-login"
+                    entry["error"] = "Search box disappeared — page may have reloaded unexpectedly"
                     results.append(entry)
                     continue
 
