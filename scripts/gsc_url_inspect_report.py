@@ -123,10 +123,10 @@ def _extract_inspect_data(driver, url: str = "") -> dict:
         m = re.search(r"(?:page fetch)[^\n]*\n([^\n]+)", body, re.IGNORECASE)
         if m:
             result["page_fetch"] = m.group(1).strip()
-        # Canonical
-        m = re.search(r"(?:google-selected canonical)[^\n]*\n([^\n]+)", body, re.IGNORECASE)
+        # Canonical - look up to 3 lines after the label; skip icon-only lines (≤2 chars)
+        m = re.search(r"(?:google-selected canonical)[^\n]*\n((?:[^\n]{0,2}\n)*?)([^\n]{3,})", body, re.IGNORECASE)
         if m:
-            canonical_val = m.group(1).strip()
+            canonical_val = m.group(2).strip()
             # "Inspected URL" means Google chose the inspected URL itself as canonical
             if canonical_val.lower() == "inspected url":
                 canonical_val = result.get("url", canonical_val)
