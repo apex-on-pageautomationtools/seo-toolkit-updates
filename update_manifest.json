@@ -1,5 +1,5 @@
 {
-  "version": "4.23.4",
+  "version": "4.23.5",
   "files": [
     {
       "path": "da_checker.py",
@@ -43,7 +43,7 @@
     },
     {
       "path": "web_app_batch.py",
-      "hash": "224bb9b01ae01e8d6c303944dcacd05ecb5135a8ab8a74e4799f90af08fbd802",
+      "hash": "3c4a3f1d212936929d4de525a886b1327bb8344eef8fc5a035de2c7dad068281",
       "url": "https://raw.githubusercontent.com/apex-on-pageautomationtools/seo-toolkit-updates/main/web_app_batch.py"
     },
     {
@@ -117,6 +117,11 @@
       "url": "https://raw.githubusercontent.com/apex-on-pageautomationtools/seo-toolkit-updates/main/scripts/capture_gsc.py"
     },
     {
+      "path": "scripts/gsc_url_inspect_report.py",
+      "hash": "1a1cf7ecfd6055f46f1039d3a4308abd96d7bd79078bb02160267a256466402d",
+      "url": "https://raw.githubusercontent.com/apex-on-pageautomationtools/seo-toolkit-updates/main/scripts/gsc_url_inspect_report.py"
+    },
+    {
       "path": "scripts/generate_blog_optimization_suggestions.py",
       "hash": "630e5364f595a5edb2b78ed41ab4c1bc774bd7d4b1b79fa75e16c75a59287760",
       "url": "https://raw.githubusercontent.com/apex-on-pageautomationtools/seo-toolkit-updates/main/scripts/generate_blog_optimization_suggestions.py"
@@ -163,7 +168,7 @@
     },
     {
       "path": "templates/index.html",
-      "hash": "a0db431cec30bbcec02de0a58437b8cf08975ff1e50c8c2d3862b115a65087c2",
+      "hash": "7f094e32747ea1478c8a48ea2bb8d0145fc2a01cfc4fd06de1a222b5a014f969",
       "url": "https://raw.githubusercontent.com/apex-on-pageautomationtools/seo-toolkit-updates/main/templates/index.html"
     },
     {

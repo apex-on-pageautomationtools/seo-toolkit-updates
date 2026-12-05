@@ -189,6 +189,7 @@ def run_gsc_url_inspect(session_id: str, property_url: str, email: str,
 
     profile_dir = os.path.join(gsc_audit._sessions_dir(), session_id, "chrome_profile")
     lock = gsc_audit._profile_lock(profile_dir)
+    log_fn("Waiting for browser session lock...")
     acquired = lock.acquire(timeout=180)
     if not acquired:
         return {"error": "session_busy", "results": [], "zip_path": None, "docx_path": None}
@@ -196,6 +197,7 @@ def run_gsc_url_inspect(session_id: str, property_url: str, email: str,
     results = []
     driver = None
     try:
+        log_fn("Starting browser (headless)...")
         driver = engine.build_driver(
             profile_dir, proxy=None, headless=True,
             country="us", extra_extensions=[],
@@ -205,11 +207,12 @@ def run_gsc_url_inspect(session_id: str, property_url: str, email: str,
         driver.set_window_size(1280, 900)
 
         # Quick login check
+        log_fn("Checking GSC login...")
         driver.get("https://search.google.com/search-console")
         time.sleep(3)
         cur = (driver.current_url or "").lower()
         if "accounts.google.com" in cur or "/signin" in cur or "servicelogin" in cur:
-            # Retry visible (same logic as capture_gsc_with_session)
+            log_fn("Session needs login — retrying with visible browser...")
             driver.quit()
             driver = engine.build_driver(
                 profile_dir, proxy=None, headless=False,
@@ -223,6 +226,7 @@ def run_gsc_url_inspect(session_id: str, property_url: str, email: str,
             cur = (driver.current_url or "").lower()
             if "accounts.google.com" in cur or "/signin" in cur or "servicelogin" in cur:
                 return {"error": "session_expired", "results": [], "zip_path": None, "docx_path": None}
+        log_fn("GSC login OK — starting URL inspection...")
 
         base_inspect_url = gsc_audit.build_gsc_url("inspect", property_url)
         from selenium.webdriver.common.keys import Keys
