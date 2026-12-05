@@ -65,7 +65,7 @@ import generate_reddit_faq_report as reddit_faq
 logging.getLogger("werkzeug").setLevel(logging.ERROR)
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 
-APP_VERSION = "4.23.1"
+APP_VERSION = "4.23.2"
 # auth.py has its own APP_VERSION constant (used for the version it reports to the
 # central login sheet's App_Version column) - keep it in sync with the real running
 # version here instead of maintaining two separately-bumped copies, which is exactly
@@ -8254,24 +8254,44 @@ def _gsc_inspect_worker(job_id, session_id, property_url, email, urls, out_dir, 
 
 @app.route("/api/gsc/url-inspect/start", methods=["POST"])
 def api_gsc_url_inspect_start():
-    import threading, uuid
+    import threading, uuid, re as _re2, urllib.parse
     data = request.get_json(force=True) or {}
-    session_id = data.get("session_id", "").strip()
-    property_url = data.get("property_url", "").strip()
-    email = data.get("email", "").strip()
     raw_urls = data.get("urls", "")
     browser_pref = data.get("browser_pref", CONFIG.get("browser_pref", "edge"))
     if isinstance(raw_urls, str):
-        import re as _re2
         urls = [u.strip() for u in _re2.split(r"[\r\n]+", raw_urls) if u.strip().startswith("http")]
     else:
         urls = [u for u in raw_urls if isinstance(u, str) and u.strip()]
-    if not session_id or not property_url or not urls:
-        return jsonify({"error": "session_id, property_url and at least one URL are required"})
+    if not urls:
+        return jsonify({"error": "Paste at least one URL"})
+
+    # Auto-detect property + session from the first URL's domain via GSC mapping
+    first_domain = urllib.parse.urlparse(urls[0]).netloc.lower().replace("www.", "")
+    mapping_entry = _gsc_mapping().get(first_domain) or {}
+    email = mapping_entry.get("email", "")
+    property_url = mapping_entry.get("property_url", "") or f"https://{first_domain}/"
+
+    # Allow manual overrides from request (if caller supplies them)
+    session_id = data.get("session_id", "").strip()
+    if data.get("property_url", "").strip():
+        property_url = data["property_url"].strip()
+    if data.get("email", "").strip():
+        email = data["email"].strip()
+
+    # Resolve session from email if not supplied
+    if not session_id and email:
+        session = gsc_audit.find_session_for_email(email)
+        if session:
+            session_id = session["id"]
+    if not session_id:
+        return jsonify({"error": f"No GSC browser session found for this domain ({first_domain}). "
+                                  f"Go to Google Accounts tab, connect the account that owns this property, then try again."})
+
     job_id = str(uuid.uuid4())[:8]
     out_dir = os.path.join(DOWNLOADS_DIR, f"gsc_inspect_{job_id}")
     os.makedirs(out_dir, exist_ok=True)
-    _gsc_inspect_jobs[job_id] = {"status": "starting", "log": [], "result": None}
+    _gsc_inspect_jobs[job_id] = {"status": "starting", "log": [], "result": None,
+                                  "session_id": session_id, "property_url": property_url, "email": email}
     t = threading.Thread(
         target=_gsc_inspect_worker,
         args=(job_id, session_id, property_url, email, urls, out_dir, browser_pref),
@@ -8279,7 +8299,7 @@ def api_gsc_url_inspect_start():
     )
     t.start()
     _gsc_inspect_jobs[job_id]["thread"] = t
-    return jsonify({"job_id": job_id})
+    return jsonify({"job_id": job_id, "email": email, "property_url": property_url})
 
 @app.route("/api/gsc/url-inspect/status")
 def api_gsc_url_inspect_status():

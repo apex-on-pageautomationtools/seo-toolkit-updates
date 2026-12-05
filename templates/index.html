@@ -3058,21 +3058,6 @@
             with screenshots embedded + ZIP of PNGs.
           </p>
 
-          <!-- Session + property picker (reuse gsc sessions) -->
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px">
-            <div>
-              <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px">GSC Session (account)</label>
-              <select id="gscInspectSession" style="width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg2);color:var(--text1);font-size:13px">
-                <option value="">-- select session --</option>
-              </select>
-            </div>
-            <div>
-              <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px">GSC Property URL</label>
-              <input id="gscInspectProperty" type="text" placeholder="https://example.com/"
-                style="width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg2);color:var(--text1);font-size:13px">
-            </div>
-          </div>
-
           <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px">URLs to Inspect (one per line)</label>
           <textarea id="gscInspectUrls" rows="8" placeholder="https://example.com/page-1/&#10;https://example.com/page-2/&#10;https://example.com/page-3/"
             style="width:100%;box-sizing:border-box;padding:8px;border:1px solid var(--border);border-radius:6px;background:var(--bg2);color:var(--text1);font-size:13px;font-family:monospace;resize:vertical"></textarea>
@@ -8488,41 +8473,13 @@ https://example.com/page-2" oninput="ltUpdateUrlCount()"></textarea>
       /* ===================== GSC URL Inspect ===================== */
       let _gscInspectJobId = null, _gscInspectTimer = null;
 
-      function gscInspectTabEntered() {
-        // Populate session dropdown from already-loaded sessions
-        const sel = $('gscInspectSession');
-        if (!sel) return;
-        const sessions = window._gscSessions || [];
-        const prev = sel.value;
-        sel.innerHTML = '<option value="">-- select session --</option>';
-        sessions.forEach(s => {
-          const label = s.label || s.accounts?.[0] || s.id;
-          const opt = document.createElement('option');
-          opt.value = s.id;
-          opt.dataset.email = (s.accounts && s.accounts[0]) || '';
-          opt.textContent = label;
-          sel.appendChild(opt);
-        });
-        if (prev) sel.value = prev;
-        // If no sessions loaded yet, fetch them
-        if (!sessions.length) fetch('/api/gsc/sessions').then(r => r.json()).then(ss => {
-          window._gscSessions = ss;
-          gscInspectTabEntered();
-        }).catch(() => {});
-      }
+      function gscInspectTabEntered() { /* no setup needed - auto-detect from URLs */ }
 
       async function gscInspectStart() {
-        const sid = $('gscInspectSession').value;
-        const prop = $('gscInspectProperty').value.trim();
         const rawUrls = $('gscInspectUrls').value.trim();
-        if (!sid) { toast('Select a GSC session first', 'warn'); return; }
-        if (!prop) { toast('Enter the GSC Property URL', 'warn'); return; }
         if (!rawUrls) { toast('Paste at least one URL', 'warn'); return; }
-        const selEl = $('gscInspectSession');
-        const selOpt = selEl.options[selEl.selectedIndex];
-        const email = (selOpt && selOpt.dataset.email) || '';
         $('gscInspectBtn').disabled = true;
-        $('gscInspectStatus').textContent = 'Starting...';
+        $('gscInspectStatus').textContent = 'Detecting account...';
         $('gscInspectResults').style.display = 'none';
         $('gscInspectLog').style.display = 'block';
         $('gscInspectLog').textContent = '';
@@ -8531,11 +8488,12 @@ https://example.com/page-2" oninput="ltUpdateUrlCount()"></textarea>
           const r = await fetch('/api/gsc/url-inspect/start', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ session_id: sid, property_url: prop, email: email, urls: rawUrls })
+            body: JSON.stringify({ urls: rawUrls })
           });
           const d = await r.json();
-          if (d.error) { toast(d.error, 'warn'); $('gscInspectBtn').disabled = false; return; }
+          if (d.error) { toast(d.error, 'warn'); $('gscInspectBtn').disabled = false; $('gscInspectStatus').textContent = ''; return; }
           _gscInspectJobId = d.job_id;
+          if (d.email) $('gscInspectStatus').textContent = `Account: ${d.email} | Property: ${d.property_url}`;
           _gscInspectTimer = setInterval(gscInspectPoll, 3000);
         } catch (e) {
           toast('Failed to start: ' + e, 'warn');
