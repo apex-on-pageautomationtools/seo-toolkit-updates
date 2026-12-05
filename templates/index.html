@@ -3068,7 +3068,7 @@
           </div>
 
           <!-- Log -->
-          <div id="gscInspectLog" style="display:none;margin-top:12px;background:var(--bg2);border:1px solid var(--border);border-radius:6px;padding:10px;font-family:monospace;font-size:11px;max-height:180px;overflow-y:auto;color:var(--text-3)"></div>
+          <div id="gscInspectLog" style="display:none;margin-top:12px;background:var(--bg2);border:1px solid var(--border);border-radius:6px;padding:10px;font-family:monospace;font-size:11px;min-height:60px;max-height:180px;overflow-y:auto;color:var(--text-3)">Waiting for browser to start...</div>
 
           <!-- Results table -->
           <div id="gscInspectResults" style="display:none;margin-top:14px">
@@ -8475,10 +8475,18 @@ https://example.com/page-2" oninput="ltUpdateUrlCount()"></textarea>
 
       function gscInspectTabEntered() { /* no setup needed - auto-detect from URLs */ }
 
+      function _gscInspectSetRunning(on) {
+        const btn = $('gscInspectBtn');
+        btn.disabled = on;
+        btn.textContent = on ? 'Running...' : 'Start Inspection';
+        btn.style.opacity = on ? '0.6' : '';
+        btn.style.cursor = on ? 'not-allowed' : '';
+      }
+
       async function gscInspectStart() {
         const rawUrls = $('gscInspectUrls').value.trim();
         if (!rawUrls) { toast('Paste at least one URL', 'warn'); return; }
-        $('gscInspectBtn').disabled = true;
+        _gscInspectSetRunning(true);
         $('gscInspectStatus').textContent = 'Detecting account...';
         $('gscInspectResults').style.display = 'none';
         $('gscInspectLog').style.display = 'block';
@@ -8491,13 +8499,15 @@ https://example.com/page-2" oninput="ltUpdateUrlCount()"></textarea>
             body: JSON.stringify({ urls: rawUrls })
           });
           const d = await r.json();
-          if (d.error) { toast(d.error, 'warn'); $('gscInspectBtn').disabled = false; $('gscInspectStatus').textContent = ''; return; }
+          if (d.error) { toast(d.error, 'warn'); _gscInspectSetRunning(false); $('gscInspectStatus').textContent = ''; return; }
           _gscInspectJobId = d.job_id;
-          if (d.email) $('gscInspectStatus').textContent = `Account: ${d.email} | Property: ${d.property_url}`;
+          $('gscInspectStatus').textContent = d.email
+            ? `Account: ${d.email} | Inspecting...`
+            : 'Inspecting...';
           _gscInspectTimer = setInterval(gscInspectPoll, 3000);
         } catch (e) {
           toast('Failed to start: ' + e, 'warn');
-          $('gscInspectBtn').disabled = false;
+          _gscInspectSetRunning(false);
         }
       }
 
@@ -8505,11 +8515,9 @@ https://example.com/page-2" oninput="ltUpdateUrlCount()"></textarea>
         if (!_gscInspectJobId) return;
         try {
           const d = await (await fetch('/api/gsc/url-inspect/status?job_id=' + _gscInspectJobId)).json();
-          // Update log
           const logEl = $('gscInspectLog');
           if (d.log && d.log.length) logEl.textContent = d.log.join('\n');
           logEl.scrollTop = logEl.scrollHeight;
-          $('gscInspectStatus').textContent = d.status === 'running' ? 'Running...' : d.status;
           // Update results table as they come in
           if (d.results && d.results.length) {
             $('gscInspectResults').style.display = 'block';
@@ -8528,8 +8536,10 @@ https://example.com/page-2" oninput="ltUpdateUrlCount()"></textarea>
           if (d.status === 'done' || d.status === 'error') {
             clearInterval(_gscInspectTimer);
             _gscInspectTimer = null;
-            $('gscInspectBtn').disabled = false;
-            $('gscInspectStatus').textContent = d.status === 'done' ? `Done - ${(d.results||[]).length} URL(s)` : 'Error';
+            _gscInspectSetRunning(false);
+            $('gscInspectStatus').textContent = d.status === 'done'
+              ? `Done - ${(d.results||[]).length} URL(s) inspected`
+              : 'Error';
             if (d.error) toast('Error: ' + d.error, 'warn');
           }
         } catch (e) { /* network hiccup, keep polling */ }
