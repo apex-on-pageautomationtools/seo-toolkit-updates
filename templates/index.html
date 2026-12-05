@@ -3068,24 +3068,6 @@
           <!-- Log -->
           <div id="gscInspectLog" style="display:none;margin-top:12px;background:var(--bg2);border:1px solid var(--border);border-radius:6px;padding:10px;font-family:monospace;font-size:11px;min-height:60px;max-height:180px;overflow-y:auto;color:var(--text-3)">Waiting for browser to start...</div>
 
-          <!-- Results table -->
-          <div id="gscInspectResults" style="display:none;margin-top:14px">
-            <table style="width:100%;border-collapse:collapse;font-size:12px">
-              <thead>
-                <tr style="background:var(--bg2)">
-                  <th style="padding:6px 8px;text-align:left;border-bottom:1px solid var(--border)">#</th>
-                  <th style="padding:6px 8px;text-align:left;border-bottom:1px solid var(--border)">URL</th>
-                  <th style="padding:6px 8px;text-align:left;border-bottom:1px solid var(--border)">Status</th>
-                  <th style="padding:6px 8px;text-align:left;border-bottom:1px solid var(--border)">Last Crawl</th>
-                </tr>
-              </thead>
-              <tbody id="gscInspectTbody"></tbody>
-            </table>
-            <div style="display:flex;gap:8px;margin-top:12px">
-              <button class="btn-primary" onclick="gscInspectDownload('docx')">Download DOCX</button>
-              <button class="btn-sec" onclick="gscInspectDownload('zip')">Download ZIP (PNGs)</button>
-            </div>
-          </div>
         </section>
 
         <!-- CRAWL TRACKER -->
@@ -4139,6 +4121,36 @@ https://example.com/page-2" oninput="ltUpdateUrlCount()"></textarea>
                 </button>
                 <button class="btn btn-tonal" onclick="perfReset()">New Report</button>
                 <button class="btn btn-tonal" onclick="copyLogText('perf-log')">Copy Log</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- gsc url inspect results -->
+          <div id="tbl-gsc-inspect" style="flex:1;display:none">
+            <div class="empty" id="empty-gsc-inspect">
+              <div class="ic"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></div>
+              <p>Paste URLs to inspect and click <b>Start Inspection</b> to begin.</p>
+            </div>
+            <div id="gsc-inspect-active" style="display:none">
+              <div style="margin-bottom:10px">
+                <span class="tag t-yes" id="gscInspectTag" style="display:none"></span>
+              </div>
+              <div style="overflow-x:auto">
+                <table style="width:100%;border-collapse:collapse;font-size:12px">
+                  <thead>
+                    <tr style="background:var(--bg2)">
+                      <th style="padding:6px 8px;text-align:left;border-bottom:1px solid var(--border)">#</th>
+                      <th style="padding:6px 8px;text-align:left;border-bottom:1px solid var(--border)">URL</th>
+                      <th style="padding:6px 8px;text-align:left;border-bottom:1px solid var(--border)">Status</th>
+                      <th style="padding:6px 8px;text-align:left;border-bottom:1px solid var(--border)">Last Crawl</th>
+                    </tr>
+                  </thead>
+                  <tbody id="gscInspectTbody"></tbody>
+                </table>
+              </div>
+              <div style="display:flex;gap:8px;margin-top:14px">
+                <button class="btn-primary" onclick="gscInspectDownload('docx')">Download DOCX</button>
+                <button class="btn-sec" onclick="gscInspectDownload('zip')">Download ZIP (PNGs)</button>
               </div>
             </div>
           </div>
@@ -5600,6 +5612,7 @@ https://example.com/page-2" oninput="ltUpdateUrlCount()"></textarea>
         $('panel-siteaudit').style.display = m === 'siteaudit' ? '' : 'none';
         $('panel-gsc').style.display = m === 'gsc' ? '' : 'none';
         $('panel-gsc-inspect').style.display = m === 'gsc-inspect' ? '' : 'none';
+        $('tbl-gsc-inspect').style.display = m === 'gsc-inspect' ? '' : 'none';
         $('panel-gscaccounts').style.display = m === 'gscaccounts' ? '' : 'none';
         $('panel-history').style.display = m === 'history' ? '' : 'none';
         if (m === 'history') historyLoad();
@@ -8486,7 +8499,9 @@ https://example.com/page-2" oninput="ltUpdateUrlCount()"></textarea>
         if (!rawUrls) { toast('Paste at least one URL', 'warn'); return; }
         _gscInspectSetRunning(true);
         $('gscInspectStatus').textContent = 'Detecting account...';
-        $('gscInspectResults').style.display = 'none';
+        $('empty-gsc-inspect').style.display = 'none';
+        $('gsc-inspect-active').style.display = 'none';
+        $('gscInspectTag').style.display = 'none';
         $('gscInspectLog').style.display = 'block';
         $('gscInspectLog').textContent = 'Starting browser...';
         $('gscInspectTbody').innerHTML = '';
@@ -8516,9 +8531,8 @@ https://example.com/page-2" oninput="ltUpdateUrlCount()"></textarea>
           const logEl = $('gscInspectLog');
           if (d.log && d.log.length) logEl.textContent = d.log.join('\n');
           logEl.scrollTop = logEl.scrollHeight;
-          // Update results table as they come in
           if (d.results && d.results.length) {
-            $('gscInspectResults').style.display = 'block';
+            $('gsc-inspect-active').style.display = 'block';
             const tb = $('gscInspectTbody');
             tb.innerHTML = d.results.map((r, i) => {
               const ok = (r.status || '').toLowerCase().includes('on google');
@@ -8542,9 +8556,15 @@ https://example.com/page-2" oninput="ltUpdateUrlCount()"></textarea>
             clearInterval(_gscInspectTimer);
             _gscInspectTimer = null;
             _gscInspectSetRunning(false);
+            const cnt = (d.results||[]).length;
             $('gscInspectStatus').textContent = d.status === 'done'
-              ? `Done - ${(d.results||[]).length} URL(s) inspected`
+              ? `Done - ${cnt} URL(s) inspected`
               : 'Error';
+            if (cnt > 0) {
+              const tag = $('gscInspectTag');
+              tag.textContent = `Completed ${cnt} / ${cnt} (100%)`;
+              tag.style.display = '';
+            }
             if (d.error) toast('Error: ' + d.error, 'warn');
           }
         } catch (e) { /* network hiccup, keep polling */ }

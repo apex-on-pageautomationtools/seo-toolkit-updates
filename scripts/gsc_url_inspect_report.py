@@ -433,6 +433,13 @@ def _build_docx(results: list, out_dir: Path, property_url: str) -> str | None:
         is_indexed = "on google" in (status or "").lower()
         run.font.color.rgb = RGBColor(0x0F, 0x7B, 0x0F) if is_indexed else RGBColor(0xC0, 0x00, 0x00)
 
+        # Last crawl line
+        if r.get("last_crawl"):
+            lc = doc.add_paragraph()
+            lc_run = lc.add_run(f"Last Crawl: {r['last_crawl']}")
+            lc_run.font.size = Pt(10)
+            lc_run.font.color.rgb = RGBColor(0x44, 0x44, 0x44)
+
         # Details table
         fields = [
             ("Last Crawl", r.get("last_crawl")),
