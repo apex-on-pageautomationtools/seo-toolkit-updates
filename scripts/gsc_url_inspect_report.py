@@ -322,13 +322,13 @@ def run_gsc_url_inspect(session_id: str, property_url: str, email: str,
                     results.append(entry)
                     continue
 
-                # Extract data before expanding
-                data = _extract_inspect_data(driver)
-                entry.update(data)
-
-                # Expand Page indexing section
+                # Expand Page indexing section first so Last Crawl is visible
                 _expand_page_indexing(driver)
                 time.sleep(1)
+
+                # Extract data after expanding (Last Crawl is inside the expanded section)
+                data = _extract_inspect_data(driver)
+                entry.update(data)
 
                 # Grow window tall so all content renders before measuring
                 try:
