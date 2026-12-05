@@ -1922,6 +1922,10 @@
         <img src="/static/icons/gsc.png" alt="">
         <span class="sb-label">GSC Audit Report</span>
       </button>
+      <button class="sb-item" id="tab-gsc-inspect" data-tip="GSC URL Inspect + Screenshot" onclick="switchTab('gsc-inspect')">
+        <img src="/static/icons/gsc.png" alt="">
+        <span class="sb-label">GSC URL Inspect</span>
+      </button>
       <button class="sb-item" id="tab-health" data-tip="Health Audit Report" onclick="switchTab('health')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
           <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
@@ -2132,6 +2136,10 @@
           <div class="ov-card" onclick="switchTab('gsc')">
             <div class="ov-ic" style="background:rgba(245,166,35,.14)"><img src="/static/icons/gsc.png" alt=""></div>
             <div><div class="ov-name">GSC Audit Report</div><div class="ov-desc">Search Console audit - sitemaps, indexing, performance, security. PPTX.</div></div>
+          </div>
+          <div class="ov-card" onclick="switchTab('gsc-inspect')">
+            <div class="ov-ic" style="background:rgba(245,166,35,.14)"><img src="/static/icons/gsc.png" alt=""></div>
+            <div><div class="ov-name">GSC URL Inspect</div><div class="ov-desc">Paste URLs, get inspection screenshots + DOCX/ZIP report with indexing details.</div></div>
           </div>
           <div class="ov-card" onclick="switchTab('health')">
             <div class="ov-ic" style="background:rgba(245,166,35,.14);color:var(--gold)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2" /></svg></div>
@@ -3036,6 +3044,65 @@
           </div>
           <p style="color:var(--text-3);font-size:12px;margin:-4px 0 12px;line-height:1.4">Manage users, cities, and app
             configuration.</p>
+        </section>
+
+        <!-- GSC URL INSPECT -->
+        <section class="card panel" id="panel-gsc-inspect" style="display:none">
+          <div class="card-t">
+            <img src="/static/icons/gsc.png" style="width:16px;height:16px;object-fit:contain" alt="">
+            GSC URL Inspect + Screenshot
+          </div>
+          <p style="color:var(--text-3);font-size:12px;margin:-4px 0 12px;line-height:1.4">
+            Paste URLs to inspect in GSC. The tool opens each URL in the URL Inspection view,
+            expands the Page indexing section, and captures a screenshot. Output: DOCX report
+            with screenshots embedded + ZIP of PNGs.
+          </p>
+
+          <!-- Session + property picker (reuse gsc sessions) -->
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px">
+            <div>
+              <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px">GSC Session (account)</label>
+              <select id="gscInspectSession" style="width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg2);color:var(--text1);font-size:13px">
+                <option value="">-- select session --</option>
+              </select>
+            </div>
+            <div>
+              <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px">GSC Property URL</label>
+              <input id="gscInspectProperty" type="text" placeholder="https://example.com/"
+                style="width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg2);color:var(--text1);font-size:13px">
+            </div>
+          </div>
+
+          <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px">URLs to Inspect (one per line)</label>
+          <textarea id="gscInspectUrls" rows="8" placeholder="https://example.com/page-1/&#10;https://example.com/page-2/&#10;https://example.com/page-3/"
+            style="width:100%;box-sizing:border-box;padding:8px;border:1px solid var(--border);border-radius:6px;background:var(--bg2);color:var(--text1);font-size:13px;font-family:monospace;resize:vertical"></textarea>
+
+          <div style="display:flex;gap:8px;margin-top:10px;align-items:center">
+            <button class="btn-primary" onclick="gscInspectStart()" id="gscInspectBtn">Start Inspection</button>
+            <span id="gscInspectStatus" style="font-size:12px;color:var(--text-3)"></span>
+          </div>
+
+          <!-- Log -->
+          <div id="gscInspectLog" style="display:none;margin-top:12px;background:var(--bg2);border:1px solid var(--border);border-radius:6px;padding:10px;font-family:monospace;font-size:11px;max-height:180px;overflow-y:auto;color:var(--text-3)"></div>
+
+          <!-- Results table -->
+          <div id="gscInspectResults" style="display:none;margin-top:14px">
+            <table style="width:100%;border-collapse:collapse;font-size:12px">
+              <thead>
+                <tr style="background:var(--bg2)">
+                  <th style="padding:6px 8px;text-align:left;border-bottom:1px solid var(--border)">#</th>
+                  <th style="padding:6px 8px;text-align:left;border-bottom:1px solid var(--border)">URL</th>
+                  <th style="padding:6px 8px;text-align:left;border-bottom:1px solid var(--border)">Status</th>
+                  <th style="padding:6px 8px;text-align:left;border-bottom:1px solid var(--border)">Last Crawl</th>
+                </tr>
+              </thead>
+              <tbody id="gscInspectTbody"></tbody>
+            </table>
+            <div style="display:flex;gap:8px;margin-top:12px">
+              <button class="btn-primary" onclick="gscInspectDownload('docx')">Download DOCX</button>
+              <button class="btn-sec" onclick="gscInspectDownload('zip')">Download ZIP (PNGs)</button>
+            </div>
+          </div>
         </section>
 
         <!-- CRAWL TRACKER -->
@@ -5643,6 +5710,7 @@ https://example.com/page-2" oninput="ltUpdateUrlCount()"></textarea>
         if (m === 'performance') { perfLoadGscAccounts(); }
         if (m === 'indexing') { idxInit(); }
         if (m === 'gscaccounts') { gscLoadAccounts(); gscSessionsLoad(); }
+        if (m === 'gsc-inspect') { gscInspectTabEntered(); }
         // Refresh buttons and shared status bar for the newly selected tab
         setButtons(_modeState[m], m);
         const st = _modeState[m];
@@ -8414,6 +8482,103 @@ https://example.com/page-2" oninput="ltUpdateUrlCount()"></textarea>
         await fetch('/api/gsc/sessions/' + sid + '/remove', { method: 'POST' });
         toast('Session removed');
         gscSessionsLoad();
+      }
+
+      /* ===================== GSC URL Inspect ===================== */
+      let _gscInspectJobId = null, _gscInspectTimer = null;
+
+      function gscInspectTabEntered() {
+        // Populate session dropdown from already-loaded sessions
+        const sel = $('gscInspectSession');
+        if (!sel) return;
+        const sessions = window._gscSessions || [];
+        const prev = sel.value;
+        sel.innerHTML = '<option value="">-- select session --</option>';
+        sessions.forEach(s => {
+          const label = s.label || s.accounts?.[0] || s.id;
+          const opt = document.createElement('option');
+          opt.value = s.id;
+          opt.dataset.email = (s.accounts && s.accounts[0]) || '';
+          opt.textContent = label;
+          sel.appendChild(opt);
+        });
+        if (prev) sel.value = prev;
+        // If no sessions loaded yet, fetch them
+        if (!sessions.length) fetch('/api/gsc/sessions').then(r => r.json()).then(ss => {
+          window._gscSessions = ss;
+          gscInspectTabEntered();
+        }).catch(() => {});
+      }
+
+      async function gscInspectStart() {
+        const sid = $('gscInspectSession').value;
+        const prop = $('gscInspectProperty').value.trim();
+        const rawUrls = $('gscInspectUrls').value.trim();
+        if (!sid) { toast('Select a GSC session first', 'warn'); return; }
+        if (!prop) { toast('Enter the GSC Property URL', 'warn'); return; }
+        if (!rawUrls) { toast('Paste at least one URL', 'warn'); return; }
+        const selEl = $('gscInspectSession');
+        const selOpt = selEl.options[selEl.selectedIndex];
+        const email = (selOpt && selOpt.dataset.email) || '';
+        $('gscInspectBtn').disabled = true;
+        $('gscInspectStatus').textContent = 'Starting...';
+        $('gscInspectResults').style.display = 'none';
+        $('gscInspectLog').style.display = 'block';
+        $('gscInspectLog').textContent = '';
+        $('gscInspectTbody').innerHTML = '';
+        try {
+          const r = await fetch('/api/gsc/url-inspect/start', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ session_id: sid, property_url: prop, email: email, urls: rawUrls })
+          });
+          const d = await r.json();
+          if (d.error) { toast(d.error, 'warn'); $('gscInspectBtn').disabled = false; return; }
+          _gscInspectJobId = d.job_id;
+          _gscInspectTimer = setInterval(gscInspectPoll, 3000);
+        } catch (e) {
+          toast('Failed to start: ' + e, 'warn');
+          $('gscInspectBtn').disabled = false;
+        }
+      }
+
+      async function gscInspectPoll() {
+        if (!_gscInspectJobId) return;
+        try {
+          const d = await (await fetch('/api/gsc/url-inspect/status?job_id=' + _gscInspectJobId)).json();
+          // Update log
+          const logEl = $('gscInspectLog');
+          if (d.log && d.log.length) logEl.textContent = d.log.join('\n');
+          logEl.scrollTop = logEl.scrollHeight;
+          $('gscInspectStatus').textContent = d.status === 'running' ? 'Running...' : d.status;
+          // Update results table as they come in
+          if (d.results && d.results.length) {
+            $('gscInspectResults').style.display = 'block';
+            const tb = $('gscInspectTbody');
+            tb.innerHTML = d.results.map((r, i) => {
+              const ok = (r.status || '').toLowerCase().includes('on google');
+              const color = ok ? 'var(--ok,#1a7a1a)' : (r.error ? 'var(--err,#c00)' : 'var(--warn,#c78a00)');
+              return `<tr>
+                <td style="padding:5px 8px;border-bottom:1px solid var(--border)">${i+1}</td>
+                <td style="padding:5px 8px;border-bottom:1px solid var(--border);max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(r.url)}">${esc(r.url)}</td>
+                <td style="padding:5px 8px;border-bottom:1px solid var(--border);color:${color}">${esc(r.status || r.error || '...')}</td>
+                <td style="padding:5px 8px;border-bottom:1px solid var(--border)">${esc(r.last_crawl || '')}</td>
+              </tr>`;
+            }).join('');
+          }
+          if (d.status === 'done' || d.status === 'error') {
+            clearInterval(_gscInspectTimer);
+            _gscInspectTimer = null;
+            $('gscInspectBtn').disabled = false;
+            $('gscInspectStatus').textContent = d.status === 'done' ? `Done - ${(d.results||[]).length} URL(s)` : 'Error';
+            if (d.error) toast('Error: ' + d.error, 'warn');
+          }
+        } catch (e) { /* network hiccup, keep polling */ }
+      }
+
+      function gscInspectDownload(fmt) {
+        if (!_gscInspectJobId) { toast('No completed job', 'warn'); return; }
+        window.location.href = '/api/gsc/url-inspect/download?job_id=' + _gscInspectJobId + '&fmt=' + fmt;
       }
 
       /* ===================== settings sheet ===================== */

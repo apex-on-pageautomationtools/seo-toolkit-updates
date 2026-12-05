@@ -65,7 +65,7 @@ import generate_reddit_faq_report as reddit_faq
 logging.getLogger("werkzeug").setLevel(logging.ERROR)
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 
-APP_VERSION = "4.22.7"
+APP_VERSION = "4.23.0"
 # auth.py has its own APP_VERSION constant (used for the version it reports to the
 # central login sheet's App_Version column) - keep it in sync with the real running
 # version here instead of maintaining two separately-bumped copies, which is exactly
@@ -8223,6 +8223,99 @@ def api_gsc_domain_check():
         return jsonify({"found": False, "domain": domain, "reason": "Domain not in GSC config"})
     except Exception as e:
         return jsonify({"found": False, "error": str(e)})
+
+# --------------------------------------------------------------------------- #
+# GSC URL Inspect Report
+# --------------------------------------------------------------------------- #
+_gsc_inspect_jobs = {}   # job_id -> {"status", "log", "result", "thread"}
+
+def _gsc_inspect_worker(job_id, session_id, property_url, email, urls, out_dir, browser_pref):
+    import threading
+    import scripts.gsc_url_inspect_report as _ir
+    _gsc_inspect_jobs[job_id]["status"] = "running"
+    log_lines = _gsc_inspect_jobs[job_id]["log"]
+    def _log(msg):
+        log_lines.append(str(msg))
+    try:
+        result = _ir.run_gsc_url_inspect(
+            session_id=session_id,
+            property_url=property_url,
+            email=email,
+            urls=urls,
+            out_dir=out_dir,
+            browser_pref=browser_pref,
+            log_fn=_log,
+        )
+        _gsc_inspect_jobs[job_id]["result"] = result
+        _gsc_inspect_jobs[job_id]["status"] = "done"
+    except Exception as e:
+        _gsc_inspect_jobs[job_id]["result"] = {"error": str(e)}
+        _gsc_inspect_jobs[job_id]["status"] = "error"
+
+@app.route("/api/gsc/url-inspect/start", methods=["POST"])
+def api_gsc_url_inspect_start():
+    import threading, uuid
+    data = request.get_json(force=True) or {}
+    session_id = data.get("session_id", "").strip()
+    property_url = data.get("property_url", "").strip()
+    email = data.get("email", "").strip()
+    raw_urls = data.get("urls", "")
+    browser_pref = data.get("browser_pref", CONFIG.get("browser_pref", "edge"))
+    if isinstance(raw_urls, str):
+        import re as _re2
+        urls = [u.strip() for u in _re2.split(r"[\r\n]+", raw_urls) if u.strip().startswith("http")]
+    else:
+        urls = [u for u in raw_urls if isinstance(u, str) and u.strip()]
+    if not session_id or not property_url or not urls:
+        return jsonify({"error": "session_id, property_url and at least one URL are required"})
+    job_id = str(uuid.uuid4())[:8]
+    out_dir = os.path.join(DOWNLOADS_DIR, f"gsc_inspect_{job_id}")
+    os.makedirs(out_dir, exist_ok=True)
+    _gsc_inspect_jobs[job_id] = {"status": "starting", "log": [], "result": None}
+    t = threading.Thread(
+        target=_gsc_inspect_worker,
+        args=(job_id, session_id, property_url, email, urls, out_dir, browser_pref),
+        daemon=True,
+    )
+    t.start()
+    _gsc_inspect_jobs[job_id]["thread"] = t
+    return jsonify({"job_id": job_id})
+
+@app.route("/api/gsc/url-inspect/status")
+def api_gsc_url_inspect_status():
+    job_id = request.args.get("job_id", "")
+    job = _gsc_inspect_jobs.get(job_id)
+    if not job:
+        return jsonify({"error": "unknown job"})
+    result = job.get("result") or {}
+    return jsonify({
+        "status": job["status"],
+        "log": job["log"][-30:],
+        "results": result.get("results", []),
+        "has_zip": bool(result.get("zip_path")),
+        "has_docx": bool(result.get("docx_path")),
+        "error": result.get("error"),
+    })
+
+@app.route("/api/gsc/url-inspect/download")
+def api_gsc_url_inspect_download():
+    job_id = request.args.get("job_id", "")
+    fmt = request.args.get("fmt", "docx")
+    job = _gsc_inspect_jobs.get(job_id)
+    if not job or job["status"] != "done":
+        return jsonify({"error": "not ready"})
+    result = job.get("result") or {}
+    if fmt == "zip":
+        path = result.get("zip_path")
+        mime = "application/zip"
+        name = "gsc_url_inspect_screenshots.zip"
+    else:
+        path = result.get("docx_path")
+        mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        name = "gsc_url_inspect_report.docx"
+    if not path or not os.path.exists(path):
+        return jsonify({"error": "file not found"})
+    return send_file(path, as_attachment=True, download_name=name, mimetype=mime)
 
 # --------------------------------------------------------------------------- #
 # Crawl Tracker - proxy to Apps Script Web App
