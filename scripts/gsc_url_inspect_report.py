@@ -143,14 +143,26 @@ def _full_page_screenshot(driver, path: str):
     """Resize window to full page height, screenshot, then restore."""
     try:
         orig_size = driver.get_window_size()
-        total_h = driver.execute_script("return document.body.scrollHeight") or 1080
-        total_h = min(total_h, 6000)  # safety cap
+        # GSC uses inner scroll containers, not body — check multiple sources
+        total_h = driver.execute_script("""
+            var heights = [
+                document.body ? document.body.scrollHeight : 0,
+                document.documentElement ? document.documentElement.scrollHeight : 0
+            ];
+            var containers = document.querySelectorAll('div[jsname], main, .VfPpkd-WsjYwc, [role="main"]');
+            for (var i = 0; i < containers.length; i++) {
+                heights.push(containers[i].scrollHeight);
+            }
+            return Math.max.apply(null, heights);
+        """) or 1080
+        total_h = min(int(total_h) + 200, 8000)  # add padding, safety cap
         driver.set_window_size(1280, total_h)
-        time.sleep(0.5)
+        time.sleep(1)
+        driver.execute_script("window.scrollTo(0, 0);")
+        time.sleep(0.3)
         driver.save_screenshot(path)
         driver.set_window_size(orig_size["width"], orig_size["height"])
     except Exception:
-        # Fallback to viewport screenshot
         try:
             driver.save_screenshot(path)
         except Exception:
@@ -316,6 +328,14 @@ def run_gsc_url_inspect(session_id: str, property_url: str, email: str,
 
                 # Expand Page indexing section
                 _expand_page_indexing(driver)
+                time.sleep(1)
+
+                # Grow window tall so all content renders before measuring
+                try:
+                    driver.set_window_size(1280, 2400)
+                    time.sleep(0.5)
+                except Exception:
+                    pass
 
                 # Scroll to top so screenshot captures from the beginning
                 try:
