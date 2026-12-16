@@ -2600,10 +2600,21 @@ def build_driver(profile_dir, proxy=None, headless=False, country="us",
     # of the Browser dropdown - the dropdown still governs non-extension
     # sessions (GSC/GA4 tools) below exactly as before.
     if extra_extensions and not headless:
-        cft = ensure_chrome_for_testing(logger)
-        if cft:
-            binary, btype = cft, "chrome"
-            logger(f"Using Chrome for Testing: {binary}")
+        # Prefer the user's chosen browser (Edge/auto→Edge) over Chrome for
+        # Testing when Edge is available. Chrome for Testing v157+ is more
+        # aggressively fingerprinted/403'd by Google than real Edge, and Buster
+        # works fine in Edge on machines that don't have enterprise policy locks.
+        # Chrome for Testing is kept as a fallback for machines where Edge
+        # rejects unpacked extensions (enterprise-managed Edge with policy lock).
+        edge_bin, edge_btype = find_browser_binary(browser_pref)
+        if edge_bin and edge_btype == "edge":
+            binary, btype = edge_bin, "edge"
+            logger(f"Using Edge with Buster extension: {binary}")
+        else:
+            cft = ensure_chrome_for_testing(logger)
+            if cft:
+                binary, btype = cft, "chrome"
+                logger(f"Using Chrome for Testing: {binary}")
     if not binary:
         binary, btype = find_browser_binary(browser_pref)
         label = {"edge": "Edge", "chrome": "Chrome"}.get(btype, "browser")
