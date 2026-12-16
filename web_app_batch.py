@@ -65,7 +65,7 @@ import generate_reddit_faq_report as reddit_faq
 logging.getLogger("werkzeug").setLevel(logging.ERROR)
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 
-APP_VERSION = "4.23.17"
+APP_VERSION = "4.23.18"
 # auth.py has its own APP_VERSION constant (used for the version it reports to the
 # central login sheet's App_Version column) - keep it in sync with the real running
 # version here instead of maintaining two separately-bumped copies, which is exactly
@@ -1015,6 +1015,49 @@ def _verify_buster_loaded(driver):
     return False
 
 
+def _fix_buster_speech_service(driver):
+    """Force Buster's speechService to 'witSpeechApiDemo' (uses the extension's
+    built-in key - no user API key needed) by opening its options page in a
+    temporary tab and setting the value via chrome.storage.local. Clears the
+    'API key missing' toast that occurs when speechService is 'witSpeechApi'
+    (the variant that expects a user-supplied Wit.ai key). Called once right
+    after the browser launches, before any searches start."""
+    import hashlib
+    import base64
+    import json as _json
+    try:
+        manifest_path = os.path.join(BUSTER_DIR, "manifest.json")
+        with open(manifest_path, "r", encoding="utf-8") as f:
+            manifest = _json.load(f)
+        key_b64 = manifest.get("key")
+        if not key_b64:
+            return
+        der = base64.b64decode(key_b64)
+        digest = hashlib.sha256(der).hexdigest()[:32]
+        ext_id = "".join(chr(ord("a") + int(c, 16)) for c in digest)
+    except Exception:
+        return
+    orig = driver.current_window_handle
+    try:
+        opts_url = f"chrome-extension://{ext_id}/src/options/index.html"
+        driver.execute_script(f"window.open({opts_url!r}, '_blank');")
+        time.sleep(1.5)
+        new_handles = [h for h in driver.window_handles if h != orig]
+        if not new_handles:
+            return
+        driver.switch_to.window(new_handles[-1])
+        driver.execute_script("chrome.storage.local.set({speechService: 'witSpeechApiDemo'})")
+        time.sleep(0.3)
+        driver.close()
+        driver.switch_to.window(orig)
+        add_log("Buster: speech service set to witSpeechApiDemo (built-in key, no API key needed)")
+    except Exception:
+        try:
+            driver.switch_to.window(orig)
+        except Exception:
+            pass
+
+
 def solve_with_buster(driver, max_attempts=1):
     """PRIMARY: click Buster's own #solver-button (inside its closed shadow
     DOM, via CDP piercing) to solve the audio challenge - Buster does its own
@@ -1499,6 +1542,7 @@ class Session:
             state["driver"] = self.driver
         if CONFIG.get("use_buster", True) and os.path.isdir(BUSTER_DIR) and not self.headless:
             _verify_buster_loaded(self.driver)
+            _fix_buster_speech_service(self.driver)
         # Always fetch FRESH rankings: a rank check must reflect the live SERP, never a
         # page served from disk cache or personalised by a prior session's cookies.
         # Disable the HTTP cache for the whole session and wipe any saved cache + cookies

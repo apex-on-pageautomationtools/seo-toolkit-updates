@@ -1936,6 +1936,36 @@ def _transcribe_recaptcha_audio(audio_bytes, logger=print):
         return None
 
 
+def _transcribe_with_whisper(audio_bytes, logger=print):
+    """Transcribe CAPTCHA audio using local OpenAI Whisper model (no API key
+    needed). Returns the cleaned text or None if whisper is not installed."""
+    try:
+        import whisper as _whisper
+    except ImportError:
+        return None
+    import tempfile
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as f:
+            f.write(audio_bytes)
+            tmp = f.name
+        model = _whisper.load_model("base")
+        result = model.transcribe(tmp, language="en", fp16=False)
+        text = (result.get("text") or "").strip().lower()
+        text = re.sub(r"[^\w\s]", "", text).strip()
+        logger(f"Whisper transcribed: {text!r}")
+        return text or None
+    except Exception as e:
+        logger(f"Whisper transcription failed: {e}")
+        return None
+    finally:
+        if tmp:
+            try:
+                os.unlink(tmp)
+            except Exception:
+                pass
+
+
 def solve_recaptcha_audio_directly(driver, logger=print):
     """Solve the audio challenge ourselves via Google's own stable widget
     elements, instead of waiting on Buster's (currently non-functional,
@@ -1968,6 +1998,9 @@ def solve_recaptcha_audio_directly(driver, logger=print):
         logger(f"Could not download the challenge audio: {e}")
         return False
     text = _transcribe_recaptcha_audio(audio_bytes, logger)
+    if not text:
+        logger("Gemini transcription unavailable - trying Whisper...")
+        text = _transcribe_with_whisper(audio_bytes, logger)
     if not text:
         return False
     logger(f"Transcribed audio challenge as: {text!r}")

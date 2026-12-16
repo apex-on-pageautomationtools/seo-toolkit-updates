@@ -1,5 +1,5 @@
 {
-  "version": "4.23.17",
+  "version": "4.23.18",
   "files": [
     {
       "path": "da_checker.py",
@@ -13,7 +13,7 @@
     },
     {
       "path": "engine.py",
-      "hash": "f998a8953970f0f45d07612520e4ac2c6722221dfa7bbbd43583494889154949",
+      "hash": "56e99d0ca32d0e2e6698afd9d6db91f791a385e693439e74b2238770705f8ef9",
       "url": "https://raw.githubusercontent.com/apex-on-pageautomationtools/seo-toolkit-updates/main/engine.py"
     },
     {
@@ -43,7 +43,7 @@
     },
     {
       "path": "web_app_batch.py",
-      "hash": "58075cbeea72bad3e1334315d1cbf632626512a976f301b1032c5f054549f68d",
+      "hash": "fddf25ce7dd6611e2c4cf59afcaad1ea4a6860126c73dbb9ef984d0f45748261",
       "url": "https://raw.githubusercontent.com/apex-on-pageautomationtools/seo-toolkit-updates/main/web_app_batch.py"
     },
     {
