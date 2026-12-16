@@ -65,7 +65,7 @@ import generate_reddit_faq_report as reddit_faq
 logging.getLogger("werkzeug").setLevel(logging.ERROR)
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 
-APP_VERSION = "4.23.18"
+APP_VERSION = "4.23.19"
 # auth.py has its own APP_VERSION constant (used for the version it reports to the
 # central login sheet's App_Version column) - keep it in sync with the real running
 # version here instead of maintaining two separately-bumped copies, which is exactly
@@ -1017,11 +1017,10 @@ def _verify_buster_loaded(driver):
 
 def _fix_buster_speech_service(driver):
     """Force Buster's speechService to 'witSpeechApiDemo' (uses the extension's
-    built-in key - no user API key needed) by opening its options page in a
-    temporary tab and setting the value via chrome.storage.local. Clears the
-    'API key missing' toast that occurs when speechService is 'witSpeechApi'
-    (the variant that expects a user-supplied Wit.ai key). Called once right
-    after the browser launches, before any searches start."""
+    built-in key - no user API key needed) by navigating to its options page and
+    setting the value via chrome.storage.local, then returning to about:blank.
+    Uses driver.get() (no new window) to avoid a second Edge window appearing in
+    the taskbar. Called once right after the browser launches."""
     import hashlib
     import base64
     import json as _json
@@ -1037,25 +1036,59 @@ def _fix_buster_speech_service(driver):
         ext_id = "".join(chr(ord("a") + int(c, 16)) for c in digest)
     except Exception:
         return
-    orig = driver.current_window_handle
     try:
         opts_url = f"chrome-extension://{ext_id}/src/options/index.html"
-        driver.execute_script(f"window.open({opts_url!r}, '_blank');")
+        driver.get(opts_url)
         time.sleep(1.5)
-        new_handles = [h for h in driver.window_handles if h != orig]
-        if not new_handles:
-            return
-        driver.switch_to.window(new_handles[-1])
         driver.execute_script("chrome.storage.local.set({speechService: 'witSpeechApiDemo'})")
         time.sleep(0.3)
-        driver.close()
-        driver.switch_to.window(orig)
+        driver.get("about:blank")
         add_log("Buster: speech service set to witSpeechApiDemo (built-in key, no API key needed)")
     except Exception:
         try:
-            driver.switch_to.window(orig)
+            driver.get("about:blank")
         except Exception:
             pass
+
+
+_whisper_install_lock = threading.Lock()
+_whisper_installed = False
+
+
+def _ensure_whisper_installed():
+    """Install openai-whisper (and pre-load base model) in a background thread.
+    Called at app startup and after each OTA update so Whisper is ready before
+    any CAPTCHA appears - never during a live CAPTCHA solve."""
+    global _whisper_installed
+    with _whisper_install_lock:
+        if _whisper_installed:
+            return
+    def _worker():
+        global _whisper_installed
+        try:
+            import whisper  # already installed?
+        except ImportError:
+            try:
+                import subprocess, sys
+                print("[Whisper] openai-whisper not found - installing in background...")
+                subprocess.check_call(
+                    [sys.executable, "-m", "pip", "install", "openai-whisper", "--quiet"],
+                    timeout=300)
+                import whisper
+                print("[Whisper] Installed successfully.")
+            except Exception as e:
+                print(f"[Whisper] Install failed: {e}")
+                return
+        try:
+            print("[Whisper] Pre-loading base model...")
+            whisper.load_model("base")
+            print("[Whisper] Base model ready.")
+        except Exception as e:
+            print(f"[Whisper] Model pre-load failed: {e}")
+            return
+        with _whisper_install_lock:
+            _whisper_installed = True
+    threading.Thread(target=_worker, daemon=True).start()
 
 
 def solve_with_buster(driver, max_attempts=1):
@@ -3526,6 +3559,7 @@ def _background_update_loop():
             if result.get("updated"):
                 n = len(result.get("updated_files", []))
                 print(f"[GRC] Background update check: {n} file(s) updated to v{result.get('remote_version')}")
+                _ensure_whisper_installed()
         except Exception as e:
             print(f"[GRC] Background update check failed: {e}")
 
@@ -9077,6 +9111,10 @@ def main():
     # Keep pulling OTA updates on a timer even while the browser window is closed -
     # see _background_update_loop.
     threading.Thread(target=_background_update_loop, daemon=True).start()
+
+    # Install openai-whisper (CAPTCHA audio fallback) in the background at
+    # startup so it's ready before any rank check - never during a live CAPTCHA.
+    _ensure_whisper_installed()
 
     try:
         from werkzeug.serving import make_server
