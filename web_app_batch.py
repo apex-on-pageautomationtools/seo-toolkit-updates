@@ -65,7 +65,7 @@ import generate_reddit_faq_report as reddit_faq
 logging.getLogger("werkzeug").setLevel(logging.ERROR)
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 
-APP_VERSION = "4.23.14"
+APP_VERSION = "4.23.15"
 # auth.py has its own APP_VERSION constant (used for the version it reports to the
 # central login sheet's App_Version column) - keep it in sync with the real running
 # version here instead of maintaining two separately-bumped copies, which is exactly
@@ -1741,6 +1741,11 @@ def _recover_page(sess, page_num):
         except Exception:
             kind = "empty"
 
+        if kind == "signin_wall":
+            # Google requires a login to show deeper results - no point retrying,
+            # the wall won't clear without an authenticated session.
+            add_log(f"Page {page_num}: Google sign-in wall - can't check further without login (results incomplete)")
+            return [], "blocked"
         if kind == "captcha":
             reason = "blocked"
             add_log(f"CAPTCHA on page {page_num} - recovering (attempt {attempt}/{retries})...")
@@ -2318,6 +2323,13 @@ def rank_one(sess, keyword, domain, country, max_pages, search_mode="stop_on_fou
                     nxt[0].click()
                     human_pause(2.8 * depth_mult, 5.5 * depth_mult)
                     page_num += 1
+                    # Check for sign-in wall immediately after navigation - no point
+                    # calling extract_organic or attempting recovery if login is required.
+                    if classify_page(page_source(sess.driver)) == "signin_wall":
+                        add_log(f"Page {page_num}: Google sign-in wall - can't check further without login (results incomplete)")
+                        blocked_incomplete = True
+                        incomplete_reason = "signin_wall"
+                        break
                     page_links = extract_organic(sess.driver)
                     if not page_links:
                         # 0 links is almost always a block or a transient empty render,
@@ -2407,6 +2419,12 @@ def rank_one(sess, keyword, domain, country, max_pages, search_mode="stop_on_fou
                     f"({total_links} results across {page_num} pages)")
             return {"status": "found", "matches": matches, "pages": page_num, "all_serp_urls": all_serp_urls}
         if blocked_incomplete:
+            # Sign-in wall: no retry - Google won't show results without login
+            if incomplete_reason == "signin_wall":
+                add_log(f"'{keyword}': Google sign-in wall at page {page_num} - "
+                        f"not retrying (login required). Showing {(page_num - 1) * 10}+ in report.")
+                return {"status": f"not_found (sign-in wall at page {page_num})",
+                        "matches": [], "pages": page_num - 1, "incomplete": True, "all_serp_urls": all_serp_urls}
             reason_txt = "a block" if incomplete_reason == "block" else "a renderer timeout"
             max_retries = CONFIG.get("max_block_retries", 3)
             if _try < max_retries:
@@ -2533,7 +2551,9 @@ def run_rank_analysis(keywords, domain, country, delay, max_pages, headless, pro
                 if matches[0].get("screenshot_url"):
                     row["screenshot_url"] = matches[0]["screenshot_url"]
                 return row
-            row = {"keyword": kw, "position": "-", "serp_url": "",
+            pages_checked = result.get("pages", 0)
+            position_display = f"{pages_checked * 10}+" if result.get("incomplete") and pages_checked else "-"
+            row = {"keyword": kw, "position": position_display, "serp_url": "",
                    "status": result.get("status", "not_found")}
             if kw_target:
                 row["target_page"] = kw_target

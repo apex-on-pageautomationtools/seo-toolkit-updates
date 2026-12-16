@@ -2811,6 +2811,12 @@ def classify_page(src: str) -> str:
     # actual challenge widget marker is present.
     if 'id="captcha-form"' in s or "g-recaptcha" in s:
         return "captcha"
+    # Google's "Sign in to continue" wall - appears mid-pagination when Google
+    # decides it needs identity verification to show deeper results. Distinct from
+    # a CAPTCHA (no challenge widget) and not recoverable without a logged-in session.
+    if ("sign in to continue" in s or "sign in to verify that you" in s
+            or ("accounts.google.com/servicelogin" in s and "see more results" in s)):
+        return "signin_wall"
     if ("unusual traffic" in s or "automated queries" in s
             or "our systems have detected" in s or "try again later" in s
             or "/sorry/" in s):
