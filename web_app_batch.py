@@ -65,7 +65,7 @@ import generate_reddit_faq_report as reddit_faq
 logging.getLogger("werkzeug").setLevel(logging.ERROR)
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 
-APP_VERSION = "4.23.19"
+APP_VERSION = "4.23.20"
 # auth.py has its own APP_VERSION constant (used for the version it reports to the
 # central login sheet's App_Version column) - keep it in sync with the real running
 # version here instead of maintaining two separately-bumped copies, which is exactly
@@ -1015,41 +1015,6 @@ def _verify_buster_loaded(driver):
     return False
 
 
-def _fix_buster_speech_service(driver):
-    """Force Buster's speechService to 'witSpeechApiDemo' (uses the extension's
-    built-in key - no user API key needed) by navigating to its options page and
-    setting the value via chrome.storage.local, then returning to about:blank.
-    Uses driver.get() (no new window) to avoid a second Edge window appearing in
-    the taskbar. Called once right after the browser launches."""
-    import hashlib
-    import base64
-    import json as _json
-    try:
-        manifest_path = os.path.join(BUSTER_DIR, "manifest.json")
-        with open(manifest_path, "r", encoding="utf-8") as f:
-            manifest = _json.load(f)
-        key_b64 = manifest.get("key")
-        if not key_b64:
-            return
-        der = base64.b64decode(key_b64)
-        digest = hashlib.sha256(der).hexdigest()[:32]
-        ext_id = "".join(chr(ord("a") + int(c, 16)) for c in digest)
-    except Exception:
-        return
-    try:
-        opts_url = f"chrome-extension://{ext_id}/src/options/index.html"
-        driver.get(opts_url)
-        time.sleep(1.5)
-        driver.execute_script("chrome.storage.local.set({speechService: 'witSpeechApiDemo'})")
-        time.sleep(0.3)
-        driver.get("about:blank")
-        add_log("Buster: speech service set to witSpeechApiDemo (built-in key, no API key needed)")
-    except Exception:
-        try:
-            driver.get("about:blank")
-        except Exception:
-            pass
-
 
 _whisper_install_lock = threading.Lock()
 _whisper_installed = False
@@ -1575,7 +1540,6 @@ class Session:
             state["driver"] = self.driver
         if CONFIG.get("use_buster", True) and os.path.isdir(BUSTER_DIR) and not self.headless:
             _verify_buster_loaded(self.driver)
-            _fix_buster_speech_service(self.driver)
         # Always fetch FRESH rankings: a rank check must reflect the live SERP, never a
         # page served from disk cache or personalised by a prior session's cookies.
         # Disable the HTTP cache for the whole session and wipe any saved cache + cookies
