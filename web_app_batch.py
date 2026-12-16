@@ -65,7 +65,7 @@ import generate_reddit_faq_report as reddit_faq
 logging.getLogger("werkzeug").setLevel(logging.ERROR)
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 
-APP_VERSION = "4.23.16"
+APP_VERSION = "4.23.17"
 # auth.py has its own APP_VERSION constant (used for the version it reports to the
 # central login sheet's App_Version column) - keep it in sync with the real running
 # version here instead of maintaining two separately-bumped copies, which is exactly
@@ -1078,7 +1078,8 @@ def solve_with_buster(driver, max_attempts=1):
             return True
 
         if _click_audio_and_buster(driver, skip_image_reload=False):
-            for _ in range(10):
+            _wit_retried = False
+            for _c in range(10):
                 time.sleep(2)
                 if not is_alive(driver):
                     return False
@@ -1091,6 +1092,13 @@ def solve_with_buster(driver, max_attempts=1):
                         return True
                 except Exception:
                     pass
+                # After 8 s (4 checks) still unsolved - Buster's Wit.ai likely
+                # failed to transcribe. Click the eye icon (image challenge) then
+                # fresh audio + Buster again, exactly like a manual retry.
+                if _c == 3 and not _wit_retried:
+                    add_log("Buster hasn't solved after 8s - retrying with fresh audio (Wit.ai may have failed)")
+                    _wit_retried = True
+                    _click_audio_and_buster(driver, skip_image_reload=False)
 
         clicked = False
         for _w in range(6):
