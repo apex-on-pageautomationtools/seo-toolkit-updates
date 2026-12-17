@@ -6718,11 +6718,14 @@ https://example.com/page-2" oninput="ltUpdateUrlCount()"></textarea>
           // identically to a confident not-ranking result, which is wrong data
           // in a client-facing report.
           const isIncomplete = !!row.incomplete || (row.status || '').includes('incomplete');
+          const isSigninWall = isIncomplete && (row.status || '').includes('sign-in wall');
           const posBadgeCls = isIncomplete ? 'r-none' : (isNum ? rankClass(n) : 'r-none');
           const posBadgeTxt = isIncomplete ? '?' : (isNum ? n : 'N/F');
           const statusCls = isIncomplete ? 't-unknown'
             : ((row.status || '').startsWith('not_found') ? 't-not_found' : 't-' + (row.status || 'unknown'));
-          const statusTxt = isIncomplete ? 'Check failed - retry' : (row.status || '').replace(/_/g, ' ');
+          const statusTxt = isSigninWall ? 'Sign-in wall'
+            : isIncomplete ? 'Check failed - retry'
+            : (row.status || '').replace(/_/g, ' ');
           tr.innerHTML = '<td style="color:var(--text-3)">' + num + '</td>' +
             '<td class="cell-kw" style="font-weight:600">' + esc(row.keyword) + '</td>' +
             '<td class="col-target cell-url' + (document.querySelector('.col-target.hidden') ? ' hidden' : '') + '">' + tpCell + '</td>' +
