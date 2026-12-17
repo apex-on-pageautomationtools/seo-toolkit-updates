@@ -65,7 +65,7 @@ import generate_reddit_faq_report as reddit_faq
 logging.getLogger("werkzeug").setLevel(logging.ERROR)
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 
-APP_VERSION = "4.23.23"
+APP_VERSION = "4.23.24"
 # auth.py has its own APP_VERSION constant (used for the version it reports to the
 # central login sheet's App_Version column) - keep it in sync with the real running
 # version here instead of maintaining two separately-bumped copies, which is exactly
@@ -1015,44 +1015,59 @@ def _verify_buster_loaded(driver):
     return False
 
 
-BUSTER_EXT_ID = "mpbjkejclgfgadiemmefgbjfooflfhl"
+BUSTER_EXT_ID = "mpbjkejclgfgadiemmefgebjfooflfhl"
 
 
 def _configure_buster_google_speech(driver):
-    """Configure Buster to use Google Cloud Speech-to-Text with the
-    configured Google API key, bypassing the broken witSpeechApiDemo DRM.
-    Opens Buster's options page (chrome-extension:// - works in Chrome for
-    Testing since there is no enterprise policy redirecting it) and writes
-    the speech service and key into the extension's local storage, then
-    closes the tab. No-op when no API key is in config."""
+    """Configure Buster to use Google Cloud Speech-to-Text by writing
+    directly to its service worker's storage via WebSocket CDP.
+    driver.get(chrome-extension://) fails with ERR_BLOCKED_BY_CLIENT in
+    Chrome for Testing's automation mode, so we bypass navigation entirely:
+    connect to the service worker's DevTools WebSocket and call
+    chrome.storage.local.set() inside the extension's own JS context."""
     api_key = (CONFIG.get("gemini_api_key") or "").strip()
     if not api_key:
         return
-    opts_url = f"chrome-extension://{BUSTER_EXT_ID}/src/options/index.html"
-    orig = driver.current_window_handle
     try:
-        driver.execute_script("window.open('');")
-        new_handle = driver.window_handles[-1]
-        driver.switch_to.window(new_handle)
-        driver.get(opts_url)
-        time.sleep(0.8)
-        driver.execute_script(
-            "chrome.storage.local.set({"
-            "  speechService: 'googleSpeechApi',"
-            "  googleSpeechApiKey: arguments[0]"
-            "});",
-            api_key
+        import requests as _req
+        import websocket as _ws
+        import json as _json
+
+        debug_addr = (driver.capabilities.get("goog:chromeOptions", {})
+                      .get("debuggerAddress", ""))
+        if not debug_addr:
+            return
+
+        targets = _req.get(f"http://{debug_addr}/json/list", timeout=3).json()
+        buster_sw = next(
+            (t for t in targets
+             if BUSTER_EXT_ID in t.get("url", "")
+             and t.get("type") == "service_worker"),
+            None
         )
-        time.sleep(0.3)
-        driver.close()
-        driver.switch_to.window(orig)
+        if not buster_sw or not buster_sw.get("webSocketDebuggerUrl"):
+            add_log("Buster service worker not found for speech config - skipping")
+            return
+
+        ws = _ws.create_connection(buster_sw["webSocketDebuggerUrl"], timeout=5)
+        ws.send(_json.dumps({
+            "id": 1,
+            "method": "Runtime.evaluate",
+            "params": {
+                "expression": (
+                    "chrome.storage.local.set({"
+                    "speechService:'googleSpeechApi',"
+                    f"googleSpeechApiKey:{repr(api_key)}"
+                    "})"
+                ),
+                "awaitPromise": False,
+            },
+        }))
+        ws.recv()
+        ws.close()
         add_log("Buster configured: Google Cloud Speech-to-Text")
     except Exception as e:
         add_log(f"Buster speech config skipped: {e}")
-        try:
-            driver.switch_to.window(orig)
-        except Exception:
-            pass
 
 
 

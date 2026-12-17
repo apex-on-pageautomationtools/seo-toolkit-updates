@@ -1912,7 +1912,7 @@ def _transcribe_recaptcha_audio(audio_bytes, logger=print):
         import urllib.request
         import json as _json
         import base64 as _b64
-        model = os.environ.get("GEMINI_MODEL", "gemini-2.0-flash")
+        model = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
         url = (f"https://generativelanguage.googleapis.com/v1beta/models/"
                f"{model}:generateContent?key={key}")
         body = _json.dumps({
