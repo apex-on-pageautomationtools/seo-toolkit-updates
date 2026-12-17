@@ -1912,28 +1912,61 @@ def _transcribe_recaptcha_audio(audio_bytes, logger=print):
         import urllib.request
         import json as _json
         import base64 as _b64
-        model = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
-        url = (f"https://generativelanguage.googleapis.com/v1beta/models/"
-               f"{model}:generateContent?key={key}")
-        body = _json.dumps({
-            "contents": [{"parts": [
-                {"text": "Transcribe only the words spoken in this short audio "
-                         "clip. Reply with just the words themselves, lowercase, "
-                         "no punctuation, no extra commentary."},
-                {"inline_data": {"mime_type": "audio/mpeg",
-                                  "data": _b64.b64encode(audio_bytes).decode()}},
-            ]}],
-            "generationConfig": {"temperature": 0},
-        }).encode("utf-8")
-        req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=30) as r:
-            data = _json.loads(r.read())
-        text = data["candidates"][0]["content"]["parts"][0]["text"]
-        text = re.sub(r"[^\w\s]", "", text).strip().lower()
-        return text or None
-    except urllib.error.HTTPError as e:
-        body = e.read().decode("utf-8", errors="replace")[:400]
-        logger(f"Gemini audio transcription failed: {e} | {body}")
+        audio_b64 = _b64.b64encode(audio_bytes).decode()
+        prompt_text = ("Transcribe only the words spoken in this short audio "
+                       "clip. Reply with just the words themselves, lowercase, "
+                       "no punctuation, no extra commentary.")
+        # (model_id, include_text_prompt)
+        # gemini-transcribe-1 is a dedicated speech-to-text model - no prompt needed
+        default_model = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
+        candidates = [
+            ("gemini-transcribe-1", False),
+            (default_model, True),
+            ("gemini-2.5-flash", True),
+            ("gemini-1.5-flash", True),
+        ]
+        seen = set()
+        for model, with_prompt in candidates:
+            if model in seen:
+                continue
+            seen.add(model)
+            parts = []
+            if with_prompt:
+                parts.append({"text": prompt_text})
+            parts.append({"inline_data": {"mime_type": "audio/mpeg", "data": audio_b64}})
+            body_obj = {"contents": [{"parts": parts}], "generationConfig": {"temperature": 0}}
+            url = (f"https://generativelanguage.googleapis.com/v1beta/models/"
+                   f"{model}:generateContent?key={key}")
+            body = _json.dumps(body_obj).encode("utf-8")
+            req = urllib.request.Request(
+                url, data=body, headers={"Content-Type": "application/json"})
+            try:
+                with urllib.request.urlopen(req, timeout=30) as r:
+                    data = _json.loads(r.read())
+                text = data["candidates"][0]["content"]["parts"][0]["text"]
+                text = re.sub(r"[^\w\s]", "", text).strip().lower()
+                if text:
+                    return text
+                logger(f"Gemini {model} returned empty transcription - trying next...")
+                continue
+            except urllib.error.HTTPError as e:
+                err_body = e.read().decode("utf-8", errors="replace")[:300]
+                if e.code in (503, 429):
+                    logger(f"Gemini {model} unavailable ({e.code}) - trying next model...")
+                    time.sleep(1)
+                    continue
+                if e.code in (404, 400):
+                    logger(f"Gemini {model} not available ({e.code}) - trying next model...")
+                    continue
+                logger(f"Gemini audio transcription failed ({model}): {e} | {err_body}")
+                return None
+            except (KeyError, IndexError, TypeError):
+                logger(f"Gemini {model} response parse error - trying next model...")
+                continue
+            except Exception as e:
+                logger(f"Gemini audio transcription failed ({model}): {e}")
+                return None
+        logger("All Gemini models unavailable for audio transcription.")
         return None
     except Exception as e:
         logger(f"Gemini audio transcription failed: {e}")
@@ -2622,39 +2655,32 @@ def build_driver(profile_dir, proxy=None, headless=False, country="us",
     # runs, which never pass extensions at all) keeps using the system
     # Edge/Chrome exactly as before, unaffected by this.
     #
-    # Chrome for Testing is a CHROME substitute specifically (a separate
-    # product that never reads the Chrome/Edge enterprise policy registry
-    # keys some machines have). This DID briefly respect the user's Browser
-    # dropdown here (using real Edge whenever that resolved to Edge), on
-    # the theory that writing developer_mode into the profile's own
-    # Preferences (_ensure_developer_mode) was enough to keep Buster
-    # enabled despite real Edge on this machine being flagged
-    # "enterprise-managed" (Developer mode greyed out, "Managed by your
-    # organization", from an unrelated pre-existing ExtensionInstallForcelist
-    # entry). Confirmed live that this is NOT reliable: it worked once on
-    # one fresh profile, then failed the very next fresh profile (back to
-    # disabled, "turn on developer mode") with no code change in between -
-    # Chromium evidently doesn't always honor a raw Preferences write for
-    # this value. Chrome for Testing never has this problem at all (it
-    # doesn't read the policy that triggers the managed-browser lock in the
-    # first place), so extension-needing sessions always use it regardless
-    # of the Browser dropdown - the dropdown still governs non-extension
-    # sessions (GSC/GA4 tools) below exactly as before.
+    # Regular Chrome is the primary choice for extension sessions on personal
+    # machines. Chrome for Testing is kept as a fallback for machines that
+    # don't have Chrome installed, or where enterprise policies block
+    # --load-extension (Chrome for Testing has no enterprise policies).
+    # Edge is not used for extension sessions: its enterprise policies on
+    # managed machines lock developer mode regardless of the Preferences file
+    # value, which prevents content scripts from injecting.
     if extra_extensions and not headless:
-        # Always use Chrome for Testing for extension sessions - enterprise Edge
-        # has a policy that blocks developer mode regardless of the Preferences
-        # file value, which silently prevents content scripts from injecting
-        # (service worker still starts, but Buster's #solver-button never
-        # renders). Chrome for Testing has no enterprise policies at all.
-        cft = ensure_chrome_for_testing(logger)
-        if cft:
-            binary, btype = cft, "chrome"
-            logger(f"Using Chrome for Testing: {binary}")
+        # Prefer regular Chrome for extension sessions - it respects --load-extension
+        # on personal installations and shows a normal browser UI (no "testing" banner).
+        # Chrome for Testing is kept as a fallback for machines where Chrome is absent
+        # or has enterprise policies that block unpacked extensions.
+        chrome_bin, chrome_btype = find_browser_binary("chrome")
+        if chrome_bin and chrome_btype == "chrome":
+            binary, btype = chrome_bin, "chrome"
+            logger(f"Using Chrome with extensions: {binary}")
         else:
-            edge_bin, edge_btype = find_browser_binary(browser_pref)
-            if edge_bin and edge_btype == "edge":
-                binary, btype = edge_bin, "edge"
-                logger(f"Using Edge with Buster extension: {binary}")
+            cft = ensure_chrome_for_testing(logger)
+            if cft:
+                binary, btype = cft, "chrome"
+                logger(f"Using Chrome for Testing: {binary}")
+            else:
+                edge_bin, edge_btype = find_browser_binary(browser_pref)
+                if edge_bin and edge_btype == "edge":
+                    binary, btype = edge_bin, "edge"
+                    logger(f"Using Edge with Buster extension: {binary}")
     if not binary:
         binary, btype = find_browser_binary(browser_pref)
         label = {"edge": "Edge", "chrome": "Chrome"}.get(btype, "browser")
