@@ -2253,9 +2253,14 @@ def _reset_buster_storage(profile_dir, ext_dirs, logger=None):
 def _common_args(profile_dir, headless, proxy, extra_extensions, lang="en", logger=print):
     """Arguments shared by Edge and Chrome. Returns list of CLI args."""
     vw, vh = random.choice(_VIEWPORTS)
+    import platform as _platform
     args = [
         f"--user-data-dir={profile_dir}",
-        "--no-sandbox",
+        # --no-sandbox is only needed on Linux (e.g. Docker/root). On Windows,
+        # Chrome's sandbox works correctly without it, and the flag causes a
+        # visible "unsupported command-line flag" banner which is a known
+        # automation signal - confirmed live that Google shows it in-page.
+        *( ["--no-sandbox"] if _platform.system() != "Windows" else [] ),
         "--disable-dev-shm-usage",
         f"--lang={lang}",
         f"--window-size={vw},{vh}",
@@ -2264,6 +2269,7 @@ def _common_args(profile_dir, headless, proxy, extra_extensions, lang="en", logg
         "--disable-notifications",
         "--disable-popup-blocking",
         "--disable-blink-features=AutomationControlled",
+        "--disable-infobars",
         "--mute-audio",
         # Windows' native window-occlusion tracking treats an off-screen
         # (headless: --window-position=-32000,-32000) or background window as
