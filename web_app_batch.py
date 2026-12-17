@@ -65,7 +65,7 @@ import generate_reddit_faq_report as reddit_faq
 logging.getLogger("werkzeug").setLevel(logging.ERROR)
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 
-APP_VERSION = "4.23.21"
+APP_VERSION = "4.23.22"
 # auth.py has its own APP_VERSION constant (used for the version it reports to the
 # central login sheet's App_Version column) - keep it in sync with the real running
 # version here instead of maintaining two separately-bumped copies, which is exactly
@@ -1119,8 +1119,8 @@ def solve_with_buster(driver, max_attempts=1):
             return True
 
         if _click_audio_and_buster(driver, skip_image_reload=False):
-            _wit_retried = False
-            for _c in range(10):
+            # Give Buster 6s to solve on its own first.
+            for _c in range(3):
                 time.sleep(2)
                 if not is_alive(driver):
                     return False
@@ -1133,13 +1133,25 @@ def solve_with_buster(driver, max_attempts=1):
                         return True
                 except Exception:
                     pass
-                # After 8 s (4 checks) still unsolved - Buster's Wit.ai likely
-                # failed to transcribe. Click the eye icon (image challenge) then
-                # fresh audio + Buster again, exactly like a manual retry.
-                if _c == 3 and not _wit_retried:
-                    add_log("Buster hasn't solved after 8s - retrying with fresh audio (Wit.ai may have failed)")
-                    _wit_retried = True
-                    _click_audio_and_buster(driver, skip_image_reload=False)
+            # Buster didn't solve in 6s (Wit.ai API key missing / DRM-locked).
+            # Try Python-side audio transcription (Gemini / Whisper) immediately
+            # rather than waiting another 14s of Buster retry loops.
+            add_log("Buster stalled - trying direct audio transcription (Gemini/Whisper)...")
+            try:
+                driver.switch_to.default_content()
+                fr = driver.find_elements(By.CSS_SELECTOR,
+                    "iframe[title*='recaptcha challenge'], iframe[src*='bframe']")
+                if fr:
+                    driver.switch_to.frame(fr[0])
+                    if engine.solve_recaptcha_audio_directly(driver, logger=add_log):
+                        driver.switch_to.default_content()
+                        add_log("CAPTCHA solved via direct audio transcription!")
+                        return True
+                driver.switch_to.default_content()
+            except Exception as _e:
+                add_log(f"Direct audio transcription failed: {_e}")
+                try: driver.switch_to.default_content()
+                except Exception: pass
 
         clicked = False
         for _w in range(6):
