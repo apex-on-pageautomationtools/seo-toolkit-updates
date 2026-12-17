@@ -65,7 +65,7 @@ import generate_reddit_faq_report as reddit_faq
 logging.getLogger("werkzeug").setLevel(logging.ERROR)
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 
-APP_VERSION = "4.23.29"
+APP_VERSION = "4.23.30"
 # auth.py has its own APP_VERSION constant (used for the version it reports to the
 # central login sheet's App_Version column) - keep it in sync with the real running
 # version here instead of maintaining two separately-bumped copies, which is exactly
@@ -2395,8 +2395,7 @@ def rank_one(sess, keyword, domain, country, max_pages, search_mode="stop_on_fou
                     add_log(f"SERP screenshot saved locally: {ss_name} (ImgBB upload failed - kept as fallback)")
                 for m in page_matches:
                     m["screenshot"] = ss_name
-                    if ss_url:
-                        m["screenshot_url"] = ss_url
+                    m["screenshot_url"] = ss_url if ss_url else f"/api/screenshot/{ss_name}"
             except Exception as e:
                 add_log(f"Screenshot failed: {e}")
 
@@ -2582,12 +2581,12 @@ def rank_one(sess, keyword, domain, country, max_pages, search_mode="stop_on_fou
 
     return {"status": f"not_found in {max_pages} pages", "matches": [], "all_serp_urls": []}
 
-def _vpn_pause_at_start(vpn_method, driver=None):
+def _vpn_pause_at_start(vpn_method, driver=None, expected_country=None):
     # Check through the browser (proxy-aware) when a driver is already running,
     # so this reflects the real exit IP of the session - not the machine's raw
     # system IP, which stays the same regardless of which proxy is configured.
     add_log("Checking your IP location...")
-    check_ip_location(driver=driver, logger=add_log, use_browser=bool(driver and is_alive(driver)))
+    loc = check_ip_location(driver=driver, logger=add_log, use_browser=bool(driver and is_alive(driver)))
 
     msgs = {
         "windscribe": "Windscribe is loaded. Click its icon in the browser toolbar, "
@@ -2598,26 +2597,50 @@ def _vpn_pause_at_start(vpn_method, driver=None):
                   "country now, then click Resume.",
         "pause": "Connect your VPN now (Windscribe/Urban VPN/any), then click Resume.",
     }
+
+    # If a target country is set and the current IP already matches, skip the pause.
+    # If it doesn't match, pause even if vpn_method is "none" - wrong geo = wrong results.
+    current_country = (loc or {}).get("country", "").upper()
+    target = (expected_country or "").upper()
+    country_ok = not target or current_country == target
+
     msg = msgs.get(vpn_method)
-    if not msg:
+    if country_ok and not msg:
         return True
-    add_log("Paused for VPN setup.")
-    with state_lock:
-        state["captcha_msg"] = msg
-        state["status"] = "paused"
-    pause_event.clear()
-    pause_event.wait()
-    with state_lock:
-        state["captcha_msg"] = ""
-        if not stop_event.is_set():
-            state["status"] = "running"
-    if not stop_event.is_set():
+
+    while True:
+        if stop_event.is_set():
+            return False
+        if not country_ok:
+            pause_msg = (
+                f"VPN required: your IP is {current_country or 'unknown'} but target is {target}. "
+                f"Connect a {target} VPN server then click Resume."
+            )
+        else:
+            pause_msg = msg
+        add_log("Paused for VPN setup.")
+        with state_lock:
+            state["captcha_msg"] = pause_msg
+            state["status"] = "paused"
+        pause_event.clear()
+        pause_event.wait()
+        with state_lock:
+            state["captcha_msg"] = ""
+            if not stop_event.is_set():
+                state["status"] = "running"
+        if stop_event.is_set():
+            return False
         add_log("Checking IP after VPN connect (via browser)...")
         loc = check_ip_location(driver=driver, logger=add_log, use_browser=True)
         if loc:
             with state_lock:
                 state["vpn_location"] = loc.get("location", "")
-    return not stop_event.is_set()
+        current_country = (loc or {}).get("country", "").upper()
+        country_ok = not target or current_country == target
+        if country_ok:
+            break
+        add_log(f"IP is still {current_country}, expected {target} - please switch VPN server.")
+    return True
 
 
 def _vpn_disconnect_pause(vpn_method, driver=None):
@@ -2653,7 +2676,7 @@ def run_rank_analysis(keywords, domain, country, delay, max_pages, headless, pro
             state["domain"] = domain
         add_log("Launching hardened browser...")
         sess.start(rotate=bool(sess.pool))
-        if not _vpn_pause_at_start(vpn_method, sess.driver):
+        if not _vpn_pause_at_start(vpn_method, sess.driver, expected_country=country):
             return
         with state_lock:
             state["status"] = "running"
@@ -2982,7 +3005,7 @@ def run_index_analysis(urls, delay, headless, country, proxies,
             state["status"] = "starting"
         add_log("Launching hardened browser...")
         sess.start(rotate=bool(sess.pool))
-        if not _vpn_pause_at_start(vpn_method, sess.driver):
+        if not _vpn_pause_at_start(vpn_method, sess.driver, expected_country=country):
             return
         with state_lock:
             state["status"] = "running"
@@ -3144,7 +3167,7 @@ def run_count_analysis(keywords, delay, headless, country, proxies,
             state["status"] = "starting"
         add_log("Launching hardened browser...")
         sess.start(rotate=bool(sess.pool))
-        if not _vpn_pause_at_start(vpn_method, sess.driver):
+        if not _vpn_pause_at_start(vpn_method, sess.driver, expected_country=country):
             return
         with state_lock:
             state["status"] = "running"
@@ -3379,7 +3402,7 @@ def run_backlink_analysis(urls, domain, delay, headless, country, proxies,
             state["status"] = "starting"
         add_log("Launching browser for backlink check...")
         sess.start(rotate=bool(sess.pool))
-        if not _vpn_pause_at_start(vpn_method, sess.driver):
+        if not _vpn_pause_at_start(vpn_method, sess.driver, expected_country=country):
             return
         with state_lock:
             state["status"] = "running"
