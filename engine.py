@@ -1912,7 +1912,7 @@ def _transcribe_recaptcha_audio(audio_bytes, logger=print):
         import urllib.request
         import json as _json
         import base64 as _b64
-        model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+        model = os.environ.get("GEMINI_MODEL", "gemini-2.0-flash")
         url = (f"https://generativelanguage.googleapis.com/v1beta/models/"
                f"{model}:generateContent?key={key}")
         body = _json.dumps({
@@ -1920,7 +1920,7 @@ def _transcribe_recaptcha_audio(audio_bytes, logger=print):
                 {"text": "Transcribe only the words spoken in this short audio "
                          "clip. Reply with just the words themselves, lowercase, "
                          "no punctuation, no extra commentary."},
-                {"inline_data": {"mime_type": "audio/mp3",
+                {"inline_data": {"mime_type": "audio/mpeg",
                                   "data": _b64.b64encode(audio_bytes).decode()}},
             ]}],
             "generationConfig": {"temperature": 0},
@@ -1931,6 +1931,10 @@ def _transcribe_recaptcha_audio(audio_bytes, logger=print):
         text = data["candidates"][0]["content"]["parts"][0]["text"]
         text = re.sub(r"[^\w\s]", "", text).strip().lower()
         return text or None
+    except urllib.error.HTTPError as e:
+        body = e.read().decode("utf-8", errors="replace")[:400]
+        logger(f"Gemini audio transcription failed: {e} | {body}")
+        return None
     except Exception as e:
         logger(f"Gemini audio transcription failed: {e}")
         return None
@@ -1956,7 +1960,11 @@ def _transcribe_with_whisper(audio_bytes, logger=print):
         logger(f"Whisper transcribed: {text!r}")
         return text or None
     except Exception as e:
-        logger(f"Whisper transcription failed: {e}")
+        msg = str(e)
+        if "WinError 2" in msg or ("ffmpeg" in msg.lower() and "not found" in msg.lower()):
+            logger("Whisper needs ffmpeg installed and on PATH to decode audio.")
+        else:
+            logger(f"Whisper transcription failed: {e}")
         return None
     finally:
         if tmp:

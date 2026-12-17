@@ -65,7 +65,7 @@ import generate_reddit_faq_report as reddit_faq
 logging.getLogger("werkzeug").setLevel(logging.ERROR)
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 
-APP_VERSION = "4.23.22"
+APP_VERSION = "4.23.23"
 # auth.py has its own APP_VERSION constant (used for the version it reports to the
 # central login sheet's App_Version column) - keep it in sync with the real running
 # version here instead of maintaining two separately-bumped copies, which is exactly
@@ -1015,6 +1015,46 @@ def _verify_buster_loaded(driver):
     return False
 
 
+BUSTER_EXT_ID = "mpbjkejclgfgadiemmefgbjfooflfhl"
+
+
+def _configure_buster_google_speech(driver):
+    """Configure Buster to use Google Cloud Speech-to-Text with the
+    configured Google API key, bypassing the broken witSpeechApiDemo DRM.
+    Opens Buster's options page (chrome-extension:// - works in Chrome for
+    Testing since there is no enterprise policy redirecting it) and writes
+    the speech service and key into the extension's local storage, then
+    closes the tab. No-op when no API key is in config."""
+    api_key = (CONFIG.get("gemini_api_key") or "").strip()
+    if not api_key:
+        return
+    opts_url = f"chrome-extension://{BUSTER_EXT_ID}/src/options/index.html"
+    orig = driver.current_window_handle
+    try:
+        driver.execute_script("window.open('');")
+        new_handle = driver.window_handles[-1]
+        driver.switch_to.window(new_handle)
+        driver.get(opts_url)
+        time.sleep(0.8)
+        driver.execute_script(
+            "chrome.storage.local.set({"
+            "  speechService: 'googleSpeechApi',"
+            "  googleSpeechApiKey: arguments[0]"
+            "});",
+            api_key
+        )
+        time.sleep(0.3)
+        driver.close()
+        driver.switch_to.window(orig)
+        add_log("Buster configured: Google Cloud Speech-to-Text")
+    except Exception as e:
+        add_log(f"Buster speech config skipped: {e}")
+        try:
+            driver.switch_to.window(orig)
+        except Exception:
+            pass
+
+
 
 _whisper_install_lock = threading.Lock()
 _whisper_installed = False
@@ -1118,14 +1158,23 @@ def solve_with_buster(driver, max_attempts=1):
             add_log("Solved by checkbox.")
             return True
 
-        if _click_audio_and_buster(driver, skip_image_reload=False):
-            # Give Buster 6s to solve on its own first.
-            for _c in range(3):
+        # Click Buster's button directly in whatever challenge is showing.
+        # Buster switches to audio internally when clicked from an image
+        # challenge - no need to switch first. Fall back to the explicit
+        # audio-first dance only when the button isn't found in the current
+        # challenge frame.
+        _buster_direct = _cdp_click_solver_button(driver)
+        if _buster_direct:
+            add_log("Buster #solver-button clicked directly in challenge")
+        if _buster_direct or _click_audio_and_buster(driver, skip_image_reload=False):
+            # Give Buster up to 8s: extra time when started from an image
+            # challenge since it has to switch to audio before solving.
+            for _c in range(4):
                 time.sleep(2)
                 if not is_alive(driver):
                     return False
                 if _recaptcha_status(driver) == "CHECKED":
-                    add_log("CAPTCHA solved by Buster on the audio challenge!")
+                    add_log("CAPTCHA solved by Buster!")
                     return True
                 try:
                     if classify_page(page_source(driver)) == "ok":
@@ -1133,9 +1182,8 @@ def solve_with_buster(driver, max_attempts=1):
                         return True
                 except Exception:
                     pass
-            # Buster didn't solve in 6s (Wit.ai API key missing / DRM-locked).
-            # Try Python-side audio transcription (Gemini / Whisper) immediately
-            # rather than waiting another 14s of Buster retry loops.
+            # Buster didn't solve in 8s. Try Python-side audio transcription
+            # (Gemini / Whisper) immediately.
             add_log("Buster stalled - trying direct audio transcription (Gemini/Whisper)...")
             try:
                 driver.switch_to.default_content()
@@ -1552,6 +1600,7 @@ class Session:
             state["driver"] = self.driver
         if CONFIG.get("use_buster", True) and os.path.isdir(BUSTER_DIR) and not self.headless:
             _verify_buster_loaded(self.driver)
+            _configure_buster_google_speech(self.driver)
         # Always fetch FRESH rankings: a rank check must reflect the live SERP, never a
         # page served from disk cache or personalised by a prior session's cookies.
         # Disable the HTTP cache for the whole session and wipe any saved cache + cookies
