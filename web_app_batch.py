@@ -65,7 +65,7 @@ import generate_reddit_faq_report as reddit_faq
 logging.getLogger("werkzeug").setLevel(logging.ERROR)
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 
-APP_VERSION = "4.23.28"
+APP_VERSION = "4.23.29"
 # auth.py has its own APP_VERSION constant (used for the version it reports to the
 # central login sheet's App_Version column) - keep it in sync with the real running
 # version here instead of maintaining two separately-bumped copies, which is exactly
@@ -2166,6 +2166,11 @@ def _upload_ranking_screenshot(path):
             if r.status_code == 200 and data.get("success") and url:
                 return url
             err = data.get("error", {}).get("message", r.text[:120])
+            # IP-level ban: "forbidden" in the error means every key on this IP
+            # will get the same response - no point trying the other keys.
+            if "forbidden" in str(err).lower():
+                add_log(f"Screenshot upload (ImgBB) failed: {err} - IP banned, skipping remaining keys, trying Pixeldrain instead.")
+                break
             if i < len(imgbb_keys) - 1:
                 add_log(f"Screenshot upload (ImgBB key {i+1}/{len(imgbb_keys)}) failed: {err} - trying next key.")
             else:
