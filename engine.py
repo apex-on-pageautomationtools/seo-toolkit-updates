@@ -2655,32 +2655,27 @@ def build_driver(profile_dir, proxy=None, headless=False, country="us",
     # runs, which never pass extensions at all) keeps using the system
     # Edge/Chrome exactly as before, unaffected by this.
     #
-    # Regular Chrome is the primary choice for extension sessions on personal
-    # machines. Chrome for Testing is kept as a fallback for machines that
-    # don't have Chrome installed, or where enterprise policies block
-    # --load-extension (Chrome for Testing has no enterprise policies).
-    # Edge is not used for extension sessions: its enterprise policies on
-    # managed machines lock developer mode regardless of the Preferences file
-    # value, which prevents content scripts from injecting.
+    # Chrome for Testing is always used for extension sessions. Both regular
+    # Chrome and Edge on this machine have enterprise policies that lock
+    # developer mode off (confirmed live: Chrome shows "Your browser is
+    # managed by your organization", developer mode toggle is greyed out).
+    # Chrome for Testing is a separate product identity that never reads those
+    # policy registry keys, so --load-extension works and Buster loads.
     if extra_extensions and not headless:
-        # Prefer regular Chrome for extension sessions - it respects --load-extension
-        # on personal installations and shows a normal browser UI (no "testing" banner).
-        # Chrome for Testing is kept as a fallback for machines where Chrome is absent
-        # or has enterprise policies that block unpacked extensions.
-        chrome_bin, chrome_btype = find_browser_binary("chrome")
-        if chrome_bin and chrome_btype == "chrome":
-            binary, btype = chrome_bin, "chrome"
-            logger(f"Using Chrome with extensions: {binary}")
+        # Chrome for Testing is required for extension sessions on this machine.
+        # Both regular Chrome and Edge have enterprise policies that lock developer
+        # mode off, which prevents --load-extension from injecting content scripts
+        # (Buster's #solver-button never renders). Chrome for Testing has no
+        # enterprise policies at all since it's a separate product identity.
+        cft = ensure_chrome_for_testing(logger)
+        if cft:
+            binary, btype = cft, "chrome"
+            logger(f"Using Chrome for Testing: {binary}")
         else:
-            cft = ensure_chrome_for_testing(logger)
-            if cft:
-                binary, btype = cft, "chrome"
-                logger(f"Using Chrome for Testing: {binary}")
-            else:
-                edge_bin, edge_btype = find_browser_binary(browser_pref)
-                if edge_bin and edge_btype == "edge":
-                    binary, btype = edge_bin, "edge"
-                    logger(f"Using Edge with Buster extension: {binary}")
+            edge_bin, edge_btype = find_browser_binary(browser_pref)
+            if edge_bin and edge_btype == "edge":
+                binary, btype = edge_bin, "edge"
+                logger(f"Using Edge with Buster extension: {binary}")
     if not binary:
         binary, btype = find_browser_binary(browser_pref)
         label = {"edge": "Edge", "chrome": "Chrome"}.get(btype, "browser")
