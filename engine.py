@@ -1941,7 +1941,7 @@ def _transcribe_recaptcha_audio(audio_bytes, logger=print):
             req = urllib.request.Request(
                 url, data=body, headers={"Content-Type": "application/json"})
             try:
-                with urllib.request.urlopen(req, timeout=30) as r:
+                with urllib.request.urlopen(req, timeout=60) as r:
                     data = _json.loads(r.read())
                 text = data["candidates"][0]["content"]["parts"][0]["text"]
                 text = re.sub(r"[^\w\s]", "", text).strip().lower()
