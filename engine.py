@@ -2892,8 +2892,20 @@ def classify_page(src: str) -> str:
     # Google's "Sign in to continue" wall - appears mid-pagination when Google
     # decides it needs identity verification to show deeper results. Distinct from
     # a CAPTCHA (no challenge widget) and not recoverable without a logged-in session.
+    # Detection is language-agnostic: accounts.google.com/servicelogin alone is enough
+    # (the old "see more results" requirement was English-only and missed Hebrew/Arabic/
+    # French etc.). Also covers translated variants of the sign-in prompt text.
     if ("sign in to continue" in s or "sign in to verify that you" in s
-            or ("accounts.google.com/servicelogin" in s and "see more results" in s)):
+            or "accounts.google.com/servicelogin" in s
+            # Hebrew: "כניסה לחשבון" (sign in to account), "להיכנס לחשבון" (to sign in)
+            or "\u05db\u05e0\u05d9\u05e1\u05d4 \u05dc\u05d7\u05e9\u05d1\u05d5\u05df" in s
+            or "\u05dc\u05d4\u05d9\u05db\u05e0\u05e1 \u05dc\u05d7\u05e9\u05d1\u05d5\u05df" in s
+            # Arabic: "تسجيل الدخول للمتابعة" / "تسجيل الدخول"
+            or "\u062a\u0633\u062c\u064a\u0644 \u0627\u0644\u062f\u062e\u0648\u0644" in s
+            # French/Spanish/Portuguese
+            or "connectez-vous pour continuer" in s
+            or "inicia sesi\u00f3n para continuar" in s
+            or "fa\u00e7a login para continuar" in s):
         return "signin_wall"
     if ("unusual traffic" in s or "automated queries" in s
             or "our systems have detected" in s or "try again later" in s
