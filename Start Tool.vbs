@@ -41,9 +41,11 @@ Do While attempts < 80
     If FSO.FileExists(portFile) Then
         Dim f
         Set f = FSO.OpenTextFile(portFile, 1)
-        port = Trim(f.ReadAll())
+        If Not f.AtEndOfStream Then
+            port = Trim(f.ReadAll())
+        End If
         f.Close
-        Exit Do
+        If port <> "" Then Exit Do
     End If
 Loop
 
