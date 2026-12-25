@@ -65,7 +65,7 @@ import generate_reddit_faq_report as reddit_faq
 logging.getLogger("werkzeug").setLevel(logging.ERROR)
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 
-APP_VERSION = "4.23.32"
+APP_VERSION = "4.23.33"
 # auth.py has its own APP_VERSION constant (used for the version it reports to the
 # central login sheet's App_Version column) - keep it in sync with the real running
 # version here instead of maintaining two separately-bumped copies, which is exactly
@@ -7695,6 +7695,144 @@ def api_indexing_fallback_submit():
     app_user = (auth.check_saved_auth().get("email") or "").strip().lower()
     _log_indexing_results(app_user or email, "browser", results)
     return jsonify({"results": results, "submitted": submitted, "dropped_duplicates": dropped_dupes})
+
+
+# Async (background-thread) versions of the fallback submit - mirrors the
+# Live Test start/status/stop pattern so the UI can show each URL result as
+# it finishes rather than blocking until all URLs are done.
+
+fallback_submit_state = {"status": "idle", "log": [], "results": [], "error_msg": "", "progress": "",
+                          "domain": "", "email": "", "submitted": 0}
+fallback_submit_lock = threading.Lock()
+fallback_submit_stop = threading.Event()
+
+
+def _run_fallback_submit(domain, email, session_id, property_url, urls, skipped, dropped_dupes, raw_count):
+    """Background runner for GSC browser fallback submission - mirrors _run_live_test
+    so the UI can poll real progress (each URL updates in place) instead of blocking
+    on one long synchronous request with no feedback until everything finishes."""
+    skipped_rows = [dict(**s) for s in skipped]
+    with fallback_submit_lock:
+        fallback_submit_state.update({
+            "status": "running", "log": [], "error_msg": "",
+            "progress": "Opening browser...", "domain": domain, "email": email, "submitted": 0,
+            "results": skipped_rows + [
+                {"url": u, "ok": None, "message": "pending"} for u in urls]})
+    fallback_submit_stop.clear()
+    activity(f"GSC Request-Indexing fallback started for {domain} ({len(urls)} URL(s), {len(skipped)} skipped)")
+
+    def _log(msg):
+        with fallback_submit_lock:
+            fallback_submit_state["log"].append(f"[{datetime.now().strftime('%H:%M:%S')}] {msg}")
+            fallback_submit_state["progress"] = msg
+
+    done_count = [0]
+
+    def _on_result(r):
+        if r.get("screenshot"):
+            r["screenshot_url"] = f"/api/screenshot/{os.path.basename(r['screenshot'])}"
+            del r["screenshot"]
+        done_count[0] += 1
+        with fallback_submit_lock:
+            for row in fallback_submit_state["results"]:
+                if row["url"] == r["url"] and row.get("message") == "pending":
+                    row.update(r)
+                    break
+            else:
+                fallback_submit_state["results"].append(r)
+            if r.get("ok"):
+                fallback_submit_state["submitted"] += 1
+            fallback_submit_state["progress"] = f"Submitted {fallback_submit_state['submitted']}/{len(urls)}: {r['url']}"
+        status_txt = "Submitted" if r.get("ok") else r.get("message", "failed")
+        _log(f"  [{done_count[0]}/{len(urls)}] {r['url']} -> {status_txt}")
+
+    screenshot_dir = _domain_folder(domain, "indexing")
+    try:
+        gsc_audit.request_indexing_via_session(
+            session_id, property_url, email, urls, domain=domain, log_fn=_log,
+            screenshot_dir=screenshot_dir, on_result=_on_result,
+            stop_event=fallback_submit_stop)
+    except Exception as e:
+        with fallback_submit_lock:
+            fallback_submit_state["error_msg"] = str(e)
+        _log(f"Fallback submission error: {e}")
+
+    with fallback_submit_lock:
+        results = fallback_submit_state["results"]
+        submitted = fallback_submit_state["submitted"]
+        stopped = fallback_submit_stop.is_set()
+        fallback_submit_state["status"] = "stopped" if stopped else "completed"
+    app_user = (auth.check_saved_auth().get("email") or "").strip().lower()
+    _log_indexing_results(app_user or email, "browser", results)
+    activity(f"GSC Request-Indexing fallback: {submitted}/{raw_count} submitted via {email} "
+             f"({len(skipped)} skipped, {dropped_dupes} duplicate(s) dropped)")
+    if stopped:
+        _log("Stopped by user.")
+    else:
+        _log(f"Completed -- {submitted}/{raw_count} submitted "
+             f"({len(skipped)} skipped, {dropped_dupes} duplicate(s) dropped).")
+
+
+@app.route("/api/indexing/fallback-submit/start", methods=["POST"])
+def api_indexing_fallback_submit_start():
+    """Async version of the GSC browser fallback submit - starts a background
+    thread and returns immediately; poll /status for live per-URL updates."""
+    if not _require_tool("indexing"):
+        return jsonify({"error": "You don't have access to Submit for Indexing."}), 403
+    with fallback_submit_lock:
+        if fallback_submit_state["status"] == "running":
+            return jsonify({"error": "A fallback submission is already in progress."}), 400
+    data = request.get_json(silent=True) or {}
+    email = (data.get("email") or "").strip()
+    session_id = (data.get("session_id") or "").strip()
+    domain = to_domain(data.get("domain") or "")
+    raw_urls = [u.strip() for u in (data.get("urls") or []) if u.strip()]
+    if not (email and session_id and domain and raw_urls):
+        return jsonify({"error": "email, session_id, domain and urls are all required."}), 400
+    urls, skipped, dropped_dupes = _prep_indexing_urls(raw_urls)
+    if not urls:
+        with fallback_submit_lock:
+            fallback_submit_state.update({"status": "completed", "log": [], "error_msg": "",
+                                           "progress": "", "domain": domain, "email": email,
+                                           "submitted": 0, "results": skipped})
+        return jsonify({"status": "started", "count": 0})
+    try:
+        token = gsc_audit.get_access_token(email)
+        property_url = gsc_audit.resolve_property(token, domain)
+    except Exception as e:
+        mapping = _gsc_mapping().get(domain.strip().lower()) or {}
+        access_level = (mapping.get("accessLevel") or "")
+        if mapping.get("email", "").lower() == email.lower() and "(domain)" in access_level:
+            property_url = f"sc-domain:{domain}"
+        else:
+            return jsonify({"error": f"Could not resolve a GSC property for {domain} on {email}: {e}"}), 400
+    t = threading.Thread(target=_run_fallback_submit,
+                          args=(domain, email, session_id, property_url, urls, skipped,
+                                dropped_dupes, len(raw_urls)),
+                          daemon=True)
+    t.start()
+    return jsonify({"status": "started", "count": len(urls)})
+
+
+@app.route("/api/indexing/fallback-submit/status")
+def api_indexing_fallback_submit_status():
+    with fallback_submit_lock:
+        results = fallback_submit_state["results"]
+        return jsonify({
+            "status": fallback_submit_state["status"],
+            "log": fallback_submit_state["log"][-200:],
+            "results": results,
+            "submitted": fallback_submit_state["submitted"],
+            "error_msg": fallback_submit_state["error_msg"],
+            "progress": fallback_submit_state["progress"],
+        })
+
+
+@app.route("/api/indexing/fallback-submit/stop", methods=["POST"])
+def api_indexing_fallback_submit_stop():
+    fallback_submit_stop.set()
+    return jsonify({"status": "stopping"})
+
 
 livetest_state = {"status": "idle", "log": [], "results": [], "error_msg": "", "progress": "",
                    "domain": "", "email": ""}

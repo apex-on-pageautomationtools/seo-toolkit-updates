@@ -1524,7 +1524,7 @@ _INDEXING_SUCCESS_MARKERS = (
 
 def request_indexing_via_session(session_id, property_url, email, urls,
                                   domain=None, browser_pref="edge", log_fn=None,
-                                  screenshot_dir=None):
+                                  screenshot_dir=None, on_result=None, stop_event=None):
     """Click "Request Indexing" in the real GSC URL Inspection UI for each
     URL, via an already-logged-in GSC Browser Session. Stops early (without
     burning the rest of the day's clicks) if either this domain's own
@@ -1609,8 +1609,15 @@ def request_indexing_via_session(session_id, property_url, email, urls,
                 return None
 
         for url in to_attempt:
+            if stop_event and stop_event.is_set():
+                results.append({"url": url, "ok": False, "message": "stopped"})
+                if on_result:
+                    on_result(results[-1])
+                continue
             if quota_hit:
                 results.append({"url": url, "ok": False, "message": "google_quota_exceeded"})
+                if on_result:
+                    on_result(results[-1])
                 continue
             try:
                 driver.get(base_inspect_url)
@@ -1624,6 +1631,7 @@ def request_indexing_via_session(session_id, property_url, email, urls,
                     results.append({"url": url, "ok": False, "message":
                         "Could not find GSC's own 'Inspect any URL' search box - Google may have "
                         "changed the page layout, or the session needs re-login."})
+                    if on_result: on_result(results[-1])
                     continue
                 try:
                     box.click()
@@ -1632,6 +1640,7 @@ def request_indexing_via_session(session_id, property_url, email, urls,
                     box.send_keys(Keys.RETURN)
                 except Exception as e:
                     results.append({"url": url, "ok": False, "message": f"could not type into search box: {e}"})
+                    if on_result: on_result(results[-1])
                     continue
                 # URL Inspection pulls live data from the Google index (routinely
                 # 10-30s); the "Request indexing" control only renders once that
@@ -1674,6 +1683,7 @@ def request_indexing_via_session(session_id, property_url, email, urls,
                 if state == "quota":
                     log_fn(f"  {email}: Google's own daily Request Indexing quota is exhausted.")
                     results.append({"url": url, "ok": False, "message": "google_quota_exceeded"})
+                    if on_result: on_result(results[-1])
                     quota_hit = True
                     continue
                 if state == "not_on_property":
@@ -1681,17 +1691,20 @@ def request_indexing_via_session(session_id, property_url, email, urls,
                         "URL is not on the chosen property - the account's property is a different "
                         "variant (non-www vs www, http vs https, or sc-domain vs URL-prefix). Pick or "
                         "verify the exact property that covers this URL."})
+                    if on_result: on_result(results[-1])
                     continue
                 if state == "no_access":
                     results.append({"url": url, "ok": False, "message":
                         "This account is not a verified user of this property in Search Console - "
                         "Request Indexing only works for properties the account has access to."})
+                    if on_result: on_result(results[-1])
                     continue
                 if not btn:
                     results.append({"url": url, "ok": False, "message":
                         "Request Indexing control did not appear within 48s - URL Inspection may still "
                         "have been loading, the session may need re-login (Google Accounts tab), or "
                         "Google changed the button layout."})
+                    if on_result: on_result(results[-1])
                     continue
                 try:
                     driver.execute_script("arguments[0].scrollIntoView({block:'center'});", btn)
@@ -1739,6 +1752,7 @@ def request_indexing_via_session(session_id, property_url, email, urls,
                     if any(m in confirm_text for m in _INDEXING_QUOTA_MARKERS):
                         log_fn(f"  {email}: Google's own daily Request Indexing quota is exhausted.")
                         results.append({"url": url, "ok": False, "message": "google_quota_exceeded"})
+                        if on_result: on_result(results[-1])
                         quota_hit = True; done = True; break
                     if any(m in confirm_text for m in _INDEXING_SUCCESS_MARKERS):
                         entry = {"url": url, "ok": True, "message": "requested"}
@@ -1755,12 +1769,15 @@ def request_indexing_via_session(session_id, property_url, email, urls,
                             except Exception as e:
                                 log_fn(f"  [warn] could not capture confirmation screenshot: {e}")
                         results.append(entry)
+                        if on_result: on_result(results[-1])
                         done = True; break
                 if not done:
                     results.append({"url": url, "ok": True, "message":
                         "requested (submitted - confirmation not detected, verify manually)"})
+                    if on_result: on_result(results[-1])
             except Exception as e:
                 results.append({"url": url, "ok": False, "message": str(e)[:200]})
+                if on_result: on_result(results[-1])
         _trim_session_cache(profile_dir)
     except Exception as e:
         log_fn(f"  Indexing fallback error: {e}")

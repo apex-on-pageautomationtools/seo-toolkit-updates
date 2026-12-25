@@ -4173,7 +4173,7 @@ https://example.com/page-2" oninput="ltUpdateUrlCount()"></textarea>
               </div>
               <div id="idx-owner-banner"></div>
               <div style="overflow-x:auto">
-                <table style="width:100%;border-collapse:collapse;font-size:12px;table-layout:fixed">
+                <table dir="ltr" style="width:100%;border-collapse:collapse;font-size:12px;table-layout:fixed">
                   <colgroup>
                     <col style="width:34%">
                     <col style="width:18%">
@@ -7635,9 +7635,9 @@ https://example.com/page-2" oninput="ltUpdateUrlCount()"></textarea>
             const statusHtml = x.ok ? 'Submitted' : (noOwner
               ? '<span style="color:var(--err,#c00)">No Owner access - see note above</span>'
               : '<span style="color:var(--err,#c00);white-space:normal;overflow-wrap:anywhere;word-break:break-word">' + esc(x.message) + '</span>');
-            return '<tr data-url="' + esc(x.url) + '"><td style="padding:3px 6px;word-break:break-word;overflow-wrap:break-word">' + esc(x.url) + '</td>'
-              + '<td class="idx-status-cell" style="padding:3px 6px;word-break:break-word;overflow-wrap:break-word;' + (x.ok ? 'color:var(--ok)' : '') + '">' + statusHtml + '</td>'
-              + '<td style="padding:3px 6px;word-break:break-word;overflow-wrap:break-word;color:var(--text-3)">' + esc(x.account || '–') + '</td>'
+            return '<tr data-url="' + esc(x.url) + '"><td dir="ltr" style="padding:3px 6px;word-break:break-word;overflow-wrap:break-word">' + esc(x.url) + '</td>'
+              + '<td dir="ltr" class="idx-status-cell" style="padding:3px 6px;word-break:break-word;overflow-wrap:break-word;' + (x.ok ? 'color:var(--ok)' : '') + '">' + statusHtml + '</td>'
+              + '<td dir="ltr" style="padding:3px 6px;word-break:break-word;overflow-wrap:break-word;color:var(--text-3)">' + esc(x.account || '–') + '</td>'
               + '<td style="padding:3px 6px;white-space:nowrap;color:var(--text-3)">' + esc(x.time || '–') + '</td></tr>';
           }).join('');
           $('idx-results-body').innerHTML = rows;
@@ -7700,6 +7700,7 @@ https://example.com/page-2" oninput="ltUpdateUrlCount()"></textarea>
           }
         } catch (e) { sel.innerHTML = '<option value="">Could not load accounts</option>'; }
       }
+      let _idxFbPollTimer = null;
       async function idxFallbackSubmit() {
         const domain = $('idx-fb-domain').value.trim();
         const sel = $('idx-fb-account').value;
@@ -7709,31 +7710,21 @@ https://example.com/page-2" oninput="ltUpdateUrlCount()"></textarea>
         if (!urls.length) { toast('No URLs to submit', 'err'); return; }
         const [email, session_id] = sel.split('|');
         const box = $('idx-fallback-results');
-        box.innerHTML = '<div class="note">Opening a real browser window - log in if prompted, then wait...</div>';
-        try {
-          const r = await fetch('/api/indexing/fallback-submit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, session_id, domain, urls }) });
-          const d = await r.json();
-          if (d.error) { box.innerHTML = '<div class="note" style="color:var(--err,#c00)">' + esc(d.error) + '</div>'; return; }
-          // The URL/message cells previously had no wrapping control at all in this
-          // narrow sidebar table - a long message (e.g. "Request Indexing control
-          // did not appear within 48s...") had nowhere to go but overflow past the
-          // cell/table boundary into whatever sat next to it, reading as text
-          // getting "hidden and mixed" together. Same word-break/overflow-wrap
-          // treatment the main results table already uses, plus a fixed table
-          // layout so the message column can't force the URL column to collapse.
-          let rows = (d.results || []).map(x => '<tr><td style="font-size:11px;padding:3px 6px;word-break:break-word;overflow-wrap:anywhere;white-space:normal">' + esc(x.url) + '</td>'
-            + '<td style="font-size:11px;padding:3px 6px;word-break:break-word;overflow-wrap:anywhere;white-space:normal;color:' + (x.ok ? 'var(--ok)' : 'var(--err,#c00)') + '">' + (x.ok ? 'Submitted' : esc(x.message))
-            + (x.screenshot_url ? ' <a href="' + esc(x.screenshot_url) + '" target="_blank" rel="noopener">(screenshot)</a>' : '') + '</td></tr>').join('');
-          box.innerHTML = '<div class="note" style="margin-bottom:6px">Submitted ' + d.submitted + '/' + urls.length + ' via ' + esc(email) + '.</div>'
-            + '<table style="width:100%;border-collapse:collapse;table-layout:fixed"><colgroup><col style="width:55%"><col style="width:45%"></colgroup><tbody>' + rows + '</tbody></table>';
-          idxLoadFallbackAccounts($('idx-fb-domain').value.trim());
-          // The main results table (right panel) still shows whatever the
-          // original /api/indexing/submit attempt said (e.g. "No Owner
-          // access") for every URL this fallback just handled - confirmed
-          // real complaint: that status never updated, so the only place to
-          // see "did the GSC fallback actually work" was this small sidebar
-          // box, easy to miss. Sync each matching row's status cell in place.
-          (d.results || []).forEach(x => {
+        // Render a row helper used for both initial pending rows and updates.
+        function _fbRow(x) {
+          const isPending = x.message === 'pending';
+          const statusHtml = isPending
+            ? '<span style="color:var(--text-3)">Pending...</span>'
+            : (x.ok
+                ? 'Submitted' + (x.screenshot_url ? ' <a href="' + esc(x.screenshot_url) + '" target="_blank" rel="noopener">(screenshot)</a>' : '')
+                : esc(x.message || ''));
+          return '<tr data-fb-url="' + esc(x.url) + '">'
+            + '<td dir="ltr" style="font-size:11px;padding:3px 6px;word-break:break-word;overflow-wrap:anywhere;white-space:normal">' + esc(x.url) + '</td>'
+            + '<td dir="ltr" style="font-size:11px;padding:3px 6px;word-break:break-word;overflow-wrap:anywhere;white-space:normal;color:' + (x.ok ? 'var(--ok)' : (isPending ? '' : 'var(--err,#c00)')) + '">' + statusHtml + '</td></tr>';
+        }
+        function _fbSyncMainTable(results) {
+          results.forEach(x => {
+            if (x.message === 'pending') return;
             const row = document.querySelector('#idx-results-body tr[data-url="' + CSS.escape(x.url) + '"]');
             if (row) {
               const cell = row.querySelector('.idx-status-cell');
@@ -7746,8 +7737,6 @@ https://example.com/page-2" oninput="ltUpdateUrlCount()"></textarea>
                 }
               }
             }
-            // Keep the CSV export (Download CSV button, main panel) in sync too -
-            // it reads _idxLastResults, which the DOM update above doesn't touch.
             const rec = _idxLastResults.find(r => r.url === x.url);
             if (rec) {
               rec.ok = x.ok;
@@ -7755,6 +7744,54 @@ https://example.com/page-2" oninput="ltUpdateUrlCount()"></textarea>
               rec.account = email;
             }
           });
+        }
+        if (_idxFbPollTimer) { clearTimeout(_idxFbPollTimer); _idxFbPollTimer = null; }
+        box.innerHTML = '<div class="note">Opening a real browser window - log in if prompted, then wait...</div>';
+        try {
+          const r = await fetch('/api/indexing/fallback-submit/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, session_id, domain, urls }) });
+          const d = await r.json();
+          if (d.error) { box.innerHTML = '<div class="note" style="color:var(--err,#c00)">' + esc(d.error) + '</div>'; return; }
+          // Start polling for per-URL updates.
+          async function _fbPoll() {
+            try {
+              const sr = await fetch('/api/indexing/fallback-submit/status');
+              const sd = await sr.json();
+              const results = sd.results || [];
+              const done = sd.status === 'completed' || sd.status === 'stopped';
+              const tbody = box.querySelector('tbody');
+              if (tbody) {
+                // Update existing rows in place, add any new ones.
+                results.forEach(x => {
+                  const existing = tbody.querySelector('tr[data-fb-url="' + CSS.escape(x.url) + '"]');
+                  if (existing) { existing.outerHTML = _fbRow(x); }
+                  else { tbody.insertAdjacentHTML('beforeend', _fbRow(x)); }
+                });
+              } else {
+                // First poll - build the full table.
+                const rows = results.map(_fbRow).join('');
+                box.innerHTML = '<div class="note" style="margin-bottom:6px">Submitting via GSC (<span id="idx-fb-submitted">' + (sd.submitted || 0) + '</span>/' + urls.length + ')... '
+                  + '<button class="btn btn-sm" onclick="fetch(\'/api/indexing/fallback-submit/stop\',{method:\'POST\'})">Stop</button></div>'
+                  + '<table style="width:100%;border-collapse:collapse;table-layout:fixed"><colgroup><col style="width:55%"><col style="width:45%"></colgroup><tbody>' + rows + '</tbody></table>';
+              }
+              const sub = box.querySelector('#idx-fb-submitted');
+              if (sub) sub.textContent = sd.submitted || 0;
+              _fbSyncMainTable(results.filter(x => x.message !== 'pending'));
+              if (!done) {
+                _idxFbPollTimer = setTimeout(_fbPoll, 2000);
+              } else {
+                // Replace header with final count.
+                const header = box.querySelector('.note');
+                if (header) header.innerHTML = 'Submitted ' + (sd.submitted || 0) + '/' + urls.length + ' via ' + esc(email) + '.';
+                idxLoadFallbackAccounts($('idx-fb-domain').value.trim());
+              }
+            } catch (e) { _idxFbPollTimer = setTimeout(_fbPoll, 3000); }
+          }
+          // Build initial pending table immediately so the user sees rows appear right away.
+          const initRows = urls.map(u => _fbRow({url: u, ok: null, message: 'pending'})).join('');
+          box.innerHTML = '<div class="note" style="margin-bottom:6px">Submitting via GSC (<span id="idx-fb-submitted">0</span>/' + urls.length + ')... '
+            + '<button class="btn btn-sm" onclick="fetch(\'/api/indexing/fallback-submit/stop\',{method:\'POST\'})">Stop</button></div>'
+            + '<table style="width:100%;border-collapse:collapse;table-layout:fixed"><colgroup><col style="width:55%"><col style="width:45%"></colgroup><tbody>' + initRows + '</tbody></table>';
+          _idxFbPollTimer = setTimeout(_fbPoll, 2000);
         } catch (e) { box.innerHTML = '<div class="note" style="color:var(--err,#c00)">Fallback submission failed.</div>'; }
       }
 
